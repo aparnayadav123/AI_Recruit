@@ -4,11 +4,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -34,6 +39,51 @@ public class GlobalExceptionHandler {
         }
         logger.warn("Validation failed: {}", errors);
         return new ResponseEntity<>(createErrorResponse(firstErrorMsg != null ? firstErrorMsg : "Validation Failed", errors), HttpStatus.BAD_REQUEST);
+    }
+
+    // Handle Malformed / Unreadable JSON Request Body (400)
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex) {
+        logger.warn("Malformed or unreadable request body: {}", ex.getMessage());
+        return new ResponseEntity<>(
+                createErrorResponse("Invalid JSON format or malformed request body.", null),
+                HttpStatus.BAD_REQUEST);
+    }
+
+    // Handle Missing Request Parameters (400)
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<Object> handleMissingParams(MissingServletRequestParameterException ex) {
+        logger.warn("Missing request parameter: {}", ex.getParameterName());
+        return new ResponseEntity<>(
+                createErrorResponse("Missing required request parameter: " + ex.getParameterName(), null),
+                HttpStatus.BAD_REQUEST);
+    }
+
+    // Handle Parameter Type Mismatch (400)
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Object> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        logger.warn("Invalid parameter value for '{}': {}", ex.getName(), ex.getMessage());
+        return new ResponseEntity<>(
+                createErrorResponse("Invalid parameter value for: " + ex.getName(), null),
+                HttpStatus.BAD_REQUEST);
+    }
+
+    // Handle Unsupported HTTP Method (405)
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Object> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        logger.warn("HTTP method not supported: {}", ex.getMethod());
+        return new ResponseEntity<>(
+                createErrorResponse("HTTP method not supported for this endpoint.", null),
+                HttpStatus.METHOD_NOT_ALLOWED);
+    }
+
+    // Handle Unsupported Media Type (415)
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<Object> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex) {
+        logger.warn("Unsupported media type: {}", ex.getContentType());
+        return new ResponseEntity<>(
+                createErrorResponse("Unsupported media type.", null),
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE);
     }
 
     // Handle Resource Not Found (if custom exception exists, otherwise general
