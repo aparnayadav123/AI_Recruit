@@ -2,6 +2,7 @@ package com.recruitai.agent.controller;
 
 import com.recruitai.agent.dto.CandidateDto;
 import com.recruitai.agent.entity.Candidate;
+import com.recruitai.agent.exception.ResourceNotFoundException;
 import com.recruitai.agent.service.CandidateService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,12 +62,11 @@ public class CandidateController {
     public ResponseEntity<?> addCandidateNote(@PathVariable String id,
             @RequestBody Map<String, Object> body) {
         if (!candidateRepository.existsById(id)) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of("message", "Candidate not found: " + id));
+            throw new ResourceNotFoundException("Candidate", id);
         }
         String message = body == null ? null : (String) body.get("message");
         if (message == null || message.trim().isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Note message is required."));
+            throw new IllegalArgumentException("Note message is required.");
         }
         com.recruitai.agent.entity.CandidateNote note = new com.recruitai.agent.entity.CandidateNote();
         note.setCandidateId(id);
@@ -82,8 +82,7 @@ public class CandidateController {
     @GetMapping("/{id}/history")
     public ResponseEntity<?> getCandidateHistory(@PathVariable String id) {
         if (!candidateRepository.existsById(id)) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of("message", "Candidate not found: " + id));
+            throw new ResourceNotFoundException("Candidate", id);
         }
         return ResponseEntity.ok(lifecycleService.getHistory(id));
     }
@@ -94,10 +93,10 @@ public class CandidateController {
             @RequestBody(required = false) Map<String, Object> body) {
         String reason = body == null ? null : (String) body.get("reason");
         if (reason == null || reason.trim().length() < 5) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Please provide a reason of at least 5 characters."));
+            throw new IllegalArgumentException("Please provide a reason of at least 5 characters.");
         }
         if (reason.trim().length() > 300) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Reason must not exceed 300 characters."));
+            throw new IllegalArgumentException("Reason must not exceed 300 characters.");
         }
         String by = body == null ? null : (String) body.get("rejectedBy");
         return ResponseEntity.ok(candidateService.rejectCandidate(id, reason.trim(), by));
@@ -136,32 +135,14 @@ public class CandidateController {
 
     // ---------------- CREATE ----------------
     @PostMapping
-    public ResponseEntity<?> createCandidate(@Valid @RequestBody CandidateDto candidateDto,
-            org.springframework.validation.BindingResult bindingResult) {
-        if (bindingResult.hasErrors()) {
-            String firstErrorMsg = bindingResult.getFieldErrors().isEmpty() ? "Validation failed" : bindingResult.getFieldErrors().get(0).getDefaultMessage();
-            List<String> errors = bindingResult.getFieldErrors().stream()
-                    .map(error -> error.getField() + ": " + error.getDefaultMessage())
-                    .collect(Collectors.toList());
-            log.error("Validation failed for candidate creation: {}", errors);
-            return ResponseEntity.badRequest().body(Map.of("message", firstErrorMsg != null ? firstErrorMsg : "Validation failed", "errors", errors));
-        }
-
-        if (candidateDto.getPhone() != null && !candidateDto.getPhone().isBlank()) {
-            String p = candidateDto.getPhone().trim();
-            String digits = p.replaceAll("\\D", "");
-            boolean hasInvalid = !p.matches("^[+]?[0-9\\s\\-()]+$");
-            if (hasInvalid || digits.length() < 10 || digits.length() > 15) {
-                return ResponseEntity.badRequest().body(Map.of(
-                        "message", "Enter a valid phone number (10-15 digits).",
-                        "errors", List.of("phone: Enter a valid phone number (10-15 digits).")));
-            }
-        }
+    public ResponseEntity<?> createCandidate(@Valid @RequestBody CandidateDto candidateDto) {
+        validatePhone(candidateDto.getPhone());
 
         log.debug("Received request to create candidate: {}", candidateDto.getName());
-        // No local catch-all here — let typed exceptions (DuplicateResourceException,
-        // ResourceNotFoundException, IllegalArgumentException) bubble up to the
-        // GlobalExceptionHandler which maps each to the correct HTTP status (409/404/400).
+        // No local catch-all here — let validation failures and typed exceptions
+        // (MethodArgumentNotValidException, DuplicateResourceException,
+        // ResourceNotFoundException, IllegalArgumentException) bubble up to
+        // GlobalExceptionHandler so every error uses the standard envelope.
         Candidate candidate = convertToEntity(candidateDto);
         Candidate createdCandidate = candidateService.createCandidate(candidate);
         return ResponseEntity.status(HttpStatus.CREATED).body(convertToDto(createdCandidate));
@@ -170,17 +151,17 @@ public class CandidateController {
     // ---------------- GET BY ID ----------------
     @GetMapping("/{id}")
     public ResponseEntity<CandidateDto> getCandidate(@PathVariable String id) {
-        Optional<Candidate> candidate = candidateService.getCandidateById(id);
-        return candidate.map(c -> ResponseEntity.ok(convertToDto(c)))
-                .orElse(ResponseEntity.notFound().build());
+        Candidate candidate = candidateService.getCandidateById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Candidate", id));
+        return ResponseEntity.ok(convertToDto(candidate));
     }
 
     // ---------------- CHECK DUPLICATE ----------------
     @GetMapping("/check-duplicate")
     public ResponseEntity<CandidateDto> checkDuplicate(@RequestParam String linkedinUrl) {
-        Optional<Candidate> candidate = candidateRepository.findByLinkedinUrl(linkedinUrl);
-        return candidate.map(c -> ResponseEntity.ok(convertToDto(c)))
-                .orElse(ResponseEntity.notFound().build());
+        Candidate candidate = candidateRepository.findByLinkedinUrl(linkedinUrl)
+                .orElseThrow(() -> new ResourceNotFoundException("Candidate not found for LinkedIn URL: " + linkedinUrl));
+        return ResponseEntity.ok(convertToDto(candidate));
     }
 
     // ---------------- GET ALL (PAGINATED) ----------------
@@ -256,30 +237,22 @@ public class CandidateController {
     @PutMapping("/{id}")
     public ResponseEntity<?> updateCandidate(
             @PathVariable String id,
-            @Valid @RequestBody CandidateDto candidateDto,
-            org.springframework.validation.BindingResult bindingResult) {
-
-        if (bindingResult.hasErrors()) {
-            String firstErrorMsg = bindingResult.getFieldErrors().isEmpty() ? "Validation failed" : bindingResult.getFieldErrors().get(0).getDefaultMessage();
-            List<String> errors = bindingResult.getFieldErrors().stream()
-                    .map(error -> error.getField() + ": " + error.getDefaultMessage())
-                    .collect(Collectors.toList());
-            return ResponseEntity.badRequest().body(Map.of("message", firstErrorMsg != null ? firstErrorMsg : "Validation failed", "errors", errors));
-        }
-
-        if (candidateDto.getPhone() != null && !candidateDto.getPhone().isBlank()) {
-            String p = candidateDto.getPhone().trim();
-            String digits = p.replaceAll("\\D", "");
-            boolean hasInvalid = !p.matches("^[+]?[0-9\\s\\-()]+$");
-            if (hasInvalid || digits.length() < 10 || digits.length() > 15) {
-                return ResponseEntity.badRequest().body(Map.of(
-                        "message", "Enter a valid phone number (10-15 digits).",
-                        "errors", List.of("phone: Enter a valid phone number (10-15 digits).")));
-            }
-        }
+            @Valid @RequestBody CandidateDto candidateDto) {
+        validatePhone(candidateDto.getPhone());
 
         Candidate updatedCandidate = candidateService.updateCandidate(id, convertToEntity(candidateDto));
         return ResponseEntity.ok(convertToDto(updatedCandidate));
+    }
+
+    private void validatePhone(String phone) {
+        if (phone != null && !phone.isBlank()) {
+            String p = phone.trim();
+            String digits = p.replaceAll("\\D", "");
+            boolean hasInvalid = !p.matches("^[+]?[0-9\\s\\-()]+$");
+            if (hasInvalid || digits.length() < 10 || digits.length() > 15) {
+                throw new IllegalArgumentException("Enter a valid phone number (10-15 digits).");
+            }
+        }
     }
 
     @RequestMapping(value = "/renumber", method = {RequestMethod.POST, RequestMethod.GET})
@@ -291,6 +264,9 @@ public class CandidateController {
     public ResponseEntity<CandidateDto> updateCandidateStatus(
             @PathVariable String id,
             @RequestParam String status) {
+        if (status == null || status.isBlank()) {
+            throw new IllegalArgumentException("Status is required.");
+        }
 
         Candidate updatedCandidate = candidateService.updateCandidateStatus(id, status);
         return ResponseEntity.ok(convertToDto(updatedCandidate));
@@ -352,10 +328,12 @@ public class CandidateController {
         boolean canDeleteDirectly = role != null
             && ("MANAGER".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role));
         if (!canDeleteDirectly) {
-            return ResponseEntity.status(403).body(Map.of(
-                "message", "HR users cannot delete candidates directly. Submit a deletion request for Manager approval.",
-                "code", "DELETE_FORBIDDEN_HR"
-            ));
+            Map<String, Object> body = new HashMap<>();
+            body.put("timestamp", LocalDateTime.now());
+            body.put("status", "error");
+            body.put("message", "HR users cannot delete candidates directly. Submit a deletion request for Manager approval.");
+            body.put("code", "DELETE_FORBIDDEN_HR");
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
         }
         candidateService.deleteCandidate(id);
         return ResponseEntity.noContent().build();
