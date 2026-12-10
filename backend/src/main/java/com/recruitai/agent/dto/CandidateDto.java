@@ -35,6 +35,7 @@ public class CandidateDto {
     private String resumeId;
     private String avatar;
     private String status;
+    private String previousStatus;
     private java.util.List<String> education;
     private String industry;
     private String source;
@@ -111,6 +112,14 @@ public class CandidateDto {
 
     public void setRecentlyAppliedCompanies(String recentlyAppliedCompanies) {
         this.recentlyAppliedCompanies = recentlyAppliedCompanies;
+    }
+
+    public String getPreviousStatus() {
+        return previousStatus;
+    }
+
+    public void setPreviousStatus(String previousStatus) {
+        this.previousStatus = previousStatus;
     }
 
     public String getAssignedTo() {

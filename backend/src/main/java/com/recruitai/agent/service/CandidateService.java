@@ -226,6 +226,7 @@ public class CandidateService {
         Candidate c = candidateRepository.findById(id)
                 .orElseThrow(() -> new com.recruitai.agent.exception.ResourceNotFoundException("Candidate", id));
         String from = c.getStatus();
+        c.setPreviousStatus(from);
         c.setStatus("Rejected");
         c.setRejectionReason(reason.trim());
         String actor = (by != null && !by.isBlank()) ? by.trim() : "Hiring Team";
@@ -295,6 +296,7 @@ public class CandidateService {
                 c.setAssignedTo(role);
             }
         }
+        c.setPreviousStatus(from);
         c.setStatus("Screening");
         c.setRejectionReason(null);
         c.setRejectedBy(null);
@@ -513,6 +515,9 @@ public class CandidateService {
                     // fitScore is server-computed — ignore the incoming value, recompute below
                     candidate.setResumeId(candidateDetails.getResumeId());
                     candidate.setAvatar(candidateDetails.getAvatar());
+                    if (candidateDetails.getStatus() != null && !candidateDetails.getStatus().equals(candidate.getStatus())) {
+                        candidate.setPreviousStatus(candidate.getStatus());
+                    }
                     candidate.setStatus(candidateDetails.getStatus());
 
                     // Update Interview Fields
@@ -614,11 +619,16 @@ public class CandidateService {
     }
 
     public Candidate updateCandidateStatus(String id, String status) {
+        if (status == null || status.isBlank()) {
+            throw new IllegalArgumentException("Status is required.");
+        }
+        String trimmedStatus = status.trim();
         return candidateRepository.findById(id)
                 .map(candidate -> {
                     String previous = candidate.getStatus();
-                    candidate.setStatus(status);
-                    if ("Rejected".equalsIgnoreCase(status)) {
+                    candidate.setPreviousStatus(previous);
+                    candidate.setStatus(trimmedStatus);
+                    if ("Rejected".equalsIgnoreCase(trimmedStatus)) {
                         if (candidate.getRejectionReason() == null || candidate.getRejectionReason().isBlank()) {
                             candidate.setRejectionReason("Profile does not meet criteria");
                         }
@@ -643,16 +653,31 @@ public class CandidateService {
                         log.warn("Lifecycle sync (status) skipped for {}: {}", saved.getId(), e.getMessage());
                     }
 
+                    // Record append-only audit entry for the status transition.
+                    try {
+                        String prevLabel = (previous != null && !previous.isBlank()) ? previous : "New";
+                        lifecycleService.audit(
+                                saved.getId(),
+                                "STATUS_CHANGE",
+                                "Status changed from " + prevLabel + " to " + trimmedStatus,
+                                resolveCurrentActor(),
+                                previous,
+                                trimmedStatus,
+                                saved.getJobId());
+                    } catch (Exception e) {
+                        log.warn("Audit log (status) skipped for {}: {}", saved.getId(), e.getMessage());
+                    }
+
                     // Fire a notification when a candidate moves into a major
                     // pipeline state — Shortlisted / Offer / Hired / Rejected.
                     try {
-                        if (status != null && !status.equalsIgnoreCase(previous)) {
-                            String title = "Candidate " + status;
-                            String body = saved.getName() + " is now " + status
+                        if (!trimmedStatus.equalsIgnoreCase(previous)) {
+                            String title = "Candidate " + trimmedStatus;
+                            String body = saved.getName() + " is now " + trimmedStatus
                                     + (previous != null && !previous.isBlank() ? " (was " + previous + ")" : "");
-                            String level = "Hired".equalsIgnoreCase(status) || "Shortlisted".equalsIgnoreCase(status) || "Offer".equalsIgnoreCase(status)
+                            String level = "Hired".equalsIgnoreCase(trimmedStatus) || "Shortlisted".equalsIgnoreCase(trimmedStatus) || "Offer".equalsIgnoreCase(trimmedStatus)
                                     ? "SUCCESS"
-                                    : "Rejected".equalsIgnoreCase(status) ? "WARNING" : "INFO";
+                                    : "Rejected".equalsIgnoreCase(trimmedStatus) ? "WARNING" : "INFO";
                             com.recruitai.agent.entity.Notification n =
                                     new com.recruitai.agent.entity.Notification(
                                             title, body,
@@ -669,6 +694,16 @@ public class CandidateService {
                     return saved;
                 })
                 .orElseThrow(() -> new com.recruitai.agent.exception.ResourceNotFoundException("Candidate", id));
+    }
+
+    private static String resolveCurrentActor() {
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getName() != null && !auth.getName().isBlank()
+                && !"anonymousUser".equalsIgnoreCase(auth.getName())) {
+            return auth.getName();
+        }
+        return "Hiring Team";
     }
 
     // ✅ DELETE (Compliance-aware: removes active candidate while preserving application history NFR-006)

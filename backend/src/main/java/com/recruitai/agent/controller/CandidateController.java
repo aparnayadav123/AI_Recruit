@@ -263,12 +263,16 @@ public class CandidateController {
     @PatchMapping("/{id}/status")
     public ResponseEntity<CandidateDto> updateCandidateStatus(
             @PathVariable String id,
-            @RequestParam String status) {
-        if (status == null || status.isBlank()) {
+            @RequestParam(required = false) String status,
+            @RequestBody(required = false) Map<String, String> body) {
+        String resolvedStatus = (status != null && !status.isBlank())
+                ? status
+                : (body != null ? body.get("status") : null);
+        if (resolvedStatus == null || resolvedStatus.isBlank()) {
             throw new IllegalArgumentException("Status is required.");
         }
 
-        Candidate updatedCandidate = candidateService.updateCandidateStatus(id, status);
+        Candidate updatedCandidate = candidateService.updateCandidateStatus(id, resolvedStatus);
         return ResponseEntity.ok(convertToDto(updatedCandidate));
     }
 
@@ -446,6 +450,7 @@ public class CandidateController {
         dto.setSkills(candidate.getSkills());
         dto.setExperience(candidate.getExperience());
         dto.setStatus(candidate.getStatus());
+        dto.setPreviousStatus(candidate.getPreviousStatus());
         dto.setJobId(candidate.getJobId());
         dto.setFitScore(candidate.getFitScore() == null ? 0 : candidate.getFitScore());
         dto.setResumeId(candidate.getResumeId());

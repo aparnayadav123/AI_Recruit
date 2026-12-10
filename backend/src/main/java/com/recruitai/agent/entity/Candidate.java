@@ -82,6 +82,9 @@ public class Candidate {
     @Field("status")
     private String status = "New"; // "New", "Screening", "Interview", "Offer", "Rejected"
 
+    @Field("previous_status")
+    private String previousStatus;
+
     @Field("created_at")
     @JsonSerialize(using = JsonTimestamp.Serializer.class)
     @JsonDeserialize(using = JsonTimestamp.Deserializer.class)
@@ -254,6 +257,14 @@ public class Candidate {
 
     public void setRecentlyAppliedCompanies(String recentlyAppliedCompanies) {
         this.recentlyAppliedCompanies = recentlyAppliedCompanies;
+    }
+
+    public String getPreviousStatus() {
+        return previousStatus;
+    }
+
+    public void setPreviousStatus(String previousStatus) {
+        this.previousStatus = previousStatus;
     }
 
     public String getAssignedTo() {
