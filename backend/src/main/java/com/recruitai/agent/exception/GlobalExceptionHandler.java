@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -59,6 +61,15 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_REQUEST);
     }
 
+    // Handle Missing Multipart Upload Part (400)
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<Object> handleMissingPart(MissingServletRequestPartException ex) {
+        logger.warn("Missing request part: {}", ex.getRequestPartName());
+        return new ResponseEntity<>(
+                createErrorResponse("Missing required upload part: " + ex.getRequestPartName(), null),
+                HttpStatus.BAD_REQUEST);
+    }
+
     // Handle Parameter Type Mismatch (400)
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Object> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
@@ -84,6 +95,13 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(
                 createErrorResponse("Unsupported media type.", null),
                 HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    // Handle Access Denied (403)
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Object> handleAccessDenied(AccessDeniedException ex) {
+        logger.warn("Access denied: {}", ex.getMessage());
+        return new ResponseEntity<>(createErrorResponse("Access denied.", null), HttpStatus.FORBIDDEN);
     }
 
     // Handle Resource Not Found (if custom exception exists, otherwise general
@@ -122,7 +140,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Object> handleGlobalException(Exception ex, WebRequest request) {
         logger.error("Unhandled exception occurred", ex);
-        return new ResponseEntity<>(createErrorResponse("Internal Server Error: " + ex.getMessage(), null),
+        return new ResponseEntity<>(createErrorResponse("An internal server error occurred. Please try again later.", null),
                 HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
