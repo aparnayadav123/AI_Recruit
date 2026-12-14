@@ -31,8 +31,41 @@ public class JobService {
     @Autowired
     private com.recruitai.agent.repository.NotificationRepository notificationRepository;
 
+    private static void validateExperienceRange(Job job) {
+        if (job.getExperienceMin() != null && job.getExperienceMax() != null
+                && job.getExperienceMin() > job.getExperienceMax()) {
+            throw new IllegalArgumentException(
+                    "Minimum experience (" + job.getExperienceMin()
+                            + ") cannot be greater than maximum experience (" + job.getExperienceMax() + ").");
+        }
+    }
+
+    private static void syncExperienceLevelIfBlank(Job job) {
+        if ((job.getExperienceLevel() == null || job.getExperienceLevel().isBlank())
+                && (job.getExperienceMin() != null || job.getExperienceMax() != null)) {
+            if (job.getExperienceMin() != null && job.getExperienceMax() != null) {
+                job.setExperienceLevel(formatYears(job.getExperienceMin()) + "-" + formatYears(job.getExperienceMax()) + " years");
+            } else if (job.getExperienceMin() != null) {
+                job.setExperienceLevel(formatYears(job.getExperienceMin()) + "+ years");
+            } else {
+                job.setExperienceLevel("Up to " + formatYears(job.getExperienceMax()) + " years");
+            }
+        }
+    }
+
+    private static String formatYears(Double val) {
+        if (val == null) return "0";
+        return val % 1 == 0 ? String.valueOf(val.longValue()) : String.valueOf(val);
+    }
+
     // ✅ CREATE (COLLECTION WILL BE CREATED HERE)
     public Job createJob(Job job) {
+        validateExperienceRange(job);
+        syncExperienceLevelIfBlank(job);
+
+        if (job.getStatus() == null || job.getStatus().isBlank()) {
+            job.setStatus("Open");
+        }
 
         if (job.getId() == null || job.getId().isEmpty()) {
             job.setId("JOB-" + System.currentTimeMillis());
@@ -188,6 +221,7 @@ public class JobService {
 
     // ✅ UPDATE
     public Job updateJob(String id, Job jobDetails) {
+        validateExperienceRange(jobDetails);
         return jobRepository.findById(id)
                 .map(job -> {
 
@@ -198,7 +232,10 @@ public class JobService {
                     job.setDepartment(jobDetails.getDepartment());
                     job.setEmploymentType(jobDetails.getEmploymentType());
                     job.setSalary(jobDetails.getSalary());
+                    job.setExperienceMin(jobDetails.getExperienceMin());
+                    job.setExperienceMax(jobDetails.getExperienceMax());
                     job.setExperienceLevel(jobDetails.getExperienceLevel());
+                    syncExperienceLevelIfBlank(job);
                     job.setSkills(jobDetails.getSkills());
                     job.setEducation(jobDetails.getEducation());
                     job.setIndustry(jobDetails.getIndustry());
