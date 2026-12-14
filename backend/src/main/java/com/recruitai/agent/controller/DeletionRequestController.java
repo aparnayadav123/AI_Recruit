@@ -50,29 +50,25 @@ public class DeletionRequestController {
     }
 
     @PostMapping
-    public ResponseEntity<?> create(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> create(@RequestBody(required = false) Map<String, String> body) {
         String reason = body != null ? body.get("reason") : null;
         if (reason == null || reason.trim().length() < 5) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Please provide a reason of at least 5 characters."));
+            throw new IllegalArgumentException("Please provide a reason of at least 5 characters.");
         }
         if (reason.trim().length() > 500) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Reason must not exceed 500 characters."));
+            throw new IllegalArgumentException("Reason must not exceed 500 characters.");
         }
         String candidateId = body != null ? body.get("candidateId") : null;
         if (candidateId == null || candidateId.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "candidateId is required."));
+            throw new IllegalArgumentException("candidateId is required.");
         }
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String email = currentEmail(auth);
         if (email == null || "anonymousUser".equalsIgnoreCase(email)) {
             email = (body != null && body.get("requestedByEmail") != null) ? body.get("requestedByEmail") : "hr@recruitai.com";
         }
-        try {
-            DeletionRequest req = service.createRequest(candidateId, reason, email, displayName(email));
-            return ResponseEntity.status(201).body(req);
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+        DeletionRequest req = service.createRequest(candidateId, reason, email, displayName(email));
+        return ResponseEntity.status(201).body(req);
     }
 
     @GetMapping
@@ -104,11 +100,7 @@ public class DeletionRequestController {
             email = (body != null && body.get("decidedByEmail") != null) ? body.get("decidedByEmail") : "manager@recruitai.com";
         }
         String notes = body != null ? body.get("notes") : null;
-        try {
-            return ResponseEntity.ok(service.approve(id, email, displayName(email), notes));
-        } catch (IllegalStateException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+        return ResponseEntity.ok(service.approve(id, email, displayName(email), notes));
     }
 
     @PostMapping("/{id}/reject")
@@ -119,10 +111,6 @@ public class DeletionRequestController {
             email = (body != null && body.get("decidedByEmail") != null) ? body.get("decidedByEmail") : "manager@recruitai.com";
         }
         String notes = body != null ? body.get("notes") : null;
-        try {
-            return ResponseEntity.ok(service.reject(id, email, displayName(email), notes));
-        } catch (IllegalStateException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
+        return ResponseEntity.ok(service.reject(id, email, displayName(email), notes));
     }
 }

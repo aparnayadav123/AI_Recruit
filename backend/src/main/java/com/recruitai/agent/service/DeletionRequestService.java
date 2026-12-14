@@ -3,6 +3,7 @@ package com.recruitai.agent.service;
 import com.recruitai.agent.entity.Candidate;
 import com.recruitai.agent.entity.DeletionRequest;
 import com.recruitai.agent.entity.Notification;
+import com.recruitai.agent.exception.DuplicateResourceException;
 import com.recruitai.agent.exception.ResourceNotFoundException;
 import com.recruitai.agent.repository.CandidateRepository;
 import com.recruitai.agent.repository.DeletionRequestRepository;
@@ -34,11 +35,22 @@ public class DeletionRequestService {
 
     public DeletionRequest createRequest(String candidateId, String reason,
                                           String requestedByEmail, String requestedByName) {
-        if (reason == null || reason.trim().length() < 5 || reason.trim().length() > 500) {
+        if (reason == null || reason.trim().length() < 5) {
             throw new IllegalArgumentException("Please provide a reason of at least 5 characters.");
+        }
+        if (reason.trim().length() > 500) {
+            throw new IllegalArgumentException("Reason must not exceed 500 characters.");
+        }
+        if (candidateId == null || candidateId.isBlank()) {
+            throw new IllegalArgumentException("candidateId is required.");
         }
         Candidate candidate = candidateRepository.findById(candidateId)
                 .orElseThrow(() -> new ResourceNotFoundException("Candidate", candidateId));
+
+        if (requestRepository.existsByCandidateIdAndStatus(candidate.getId(), DeletionRequest.STATUS_PENDING)) {
+            throw new DuplicateResourceException(
+                    "A pending deletion request already exists for candidate " + candidate.getId() + ".");
+        }
 
         DeletionRequest req = new DeletionRequest();
         req.setCandidateId(candidate.getId());
@@ -83,13 +95,21 @@ public class DeletionRequestService {
         return requestRepository.findByRequestedByEmailOrderByCreatedAtDesc(requesterEmail);
     }
 
-    public DeletionRequest approve(String requestId, String decidedByEmail, String decidedByName,
-                                    String decisionNotes) {
+    private DeletionRequest requirePendingRequest(String requestId) {
         DeletionRequest req = requestRepository.findById(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("DeletionRequest", requestId));
-        if (!DeletionRequest.STATUS_PENDING.equals(req.getStatus())) {
-            throw new IllegalStateException("Request is already " + req.getStatus().toLowerCase() + ".");
+        if (!DeletionRequest.STATUS_PENDING.equalsIgnoreCase(req.getStatus())) {
+            String current = (req.getStatus() == null || req.getStatus().isBlank())
+                    ? "decided"
+                    : req.getStatus().toLowerCase();
+            throw new IllegalStateException("Request is already " + current + ".");
         }
+        return req;
+    }
+
+    public synchronized DeletionRequest approve(String requestId, String decidedByEmail, String decidedByName,
+                                                 String decisionNotes) {
+        DeletionRequest req = requirePendingRequest(requestId);
 
         // Cascade-delete the candidate. If the candidate is already gone (race
         // with a manual delete), we still flip the request status so the row
@@ -111,13 +131,9 @@ public class DeletionRequestService {
         return requestRepository.save(req);
     }
 
-    public DeletionRequest reject(String requestId, String decidedByEmail, String decidedByName,
-                                   String decisionNotes) {
-        DeletionRequest req = requestRepository.findById(requestId)
-                .orElseThrow(() -> new ResourceNotFoundException("DeletionRequest", requestId));
-        if (!DeletionRequest.STATUS_PENDING.equals(req.getStatus())) {
-            throw new IllegalStateException("Request is already " + req.getStatus().toLowerCase() + ".");
-        }
+    public synchronized DeletionRequest reject(String requestId, String decidedByEmail, String decidedByName,
+                                                String decisionNotes) {
+        DeletionRequest req = requirePendingRequest(requestId);
         req.setStatus(DeletionRequest.STATUS_REJECTED);
         req.setDecidedByEmail(decidedByEmail);
         req.setDecidedByName(decidedByName != null ? decidedByName : decidedByEmail);

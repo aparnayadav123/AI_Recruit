@@ -12,4 +12,5 @@ public interface DeletionRequestRepository extends MongoRepository<DeletionReque
     List<DeletionRequest> findAllByOrderByCreatedAtDesc();
     List<DeletionRequest> findByRequestedByEmailOrderByCreatedAtDesc(String email);
     long countByStatus(String status);
+    boolean existsByCandidateIdAndStatus(String candidateId, String status);
 }
