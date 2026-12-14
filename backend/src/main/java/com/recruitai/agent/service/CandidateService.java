@@ -96,6 +96,31 @@ public class CandidateService {
         log.info("✅ ID RESOLUTION COMPLETED. Total processed: {}", toFix.size());
     }
 
+    private static final java.util.Map<String, String> VALID_STATUSES = java.util.Map.of(
+            "new", "New",
+            "screening", "Screening",
+            "shortlisted", "Shortlisted",
+            "interview", "Interview",
+            "offer", "Offer",
+            "hired", "Hired",
+            "rejected", "Rejected",
+            "withdrawn", "Withdrawn"
+    );
+
+    /** Validate and normalize a candidate status to its canonical Title Case label. */
+    private static String normalizeValidStatus(String rawStatus) {
+        if (rawStatus == null || rawStatus.isBlank()) {
+            throw new IllegalArgumentException("Status is required.");
+        }
+        String normalized = VALID_STATUSES.get(rawStatus.trim().toLowerCase());
+        if (normalized == null) {
+            throw new IllegalArgumentException(
+                    "Invalid candidate status '" + rawStatus.trim()
+                            + "'. Allowed values: New, Screening, Shortlisted, Interview, Offer, Hired, Rejected, Withdrawn.");
+        }
+        return normalized;
+    }
+
     /** True when the string is non-null and not just whitespace. */
     private static boolean isFilled(String s) {
         return s != null && !s.isBlank();
@@ -103,6 +128,11 @@ public class CandidateService {
 
     // ✅ CREATE (COLLECTION WILL BE CREATED HERE)
     public Candidate createCandidate(Candidate candidate) {
+        if (candidate.getStatus() == null || candidate.getStatus().isBlank()) {
+            candidate.setStatus("New");
+        } else {
+            candidate.setStatus(normalizeValidStatus(candidate.getStatus()));
+        }
         // STRICT DUPLICATE CHECK: Global Email Uniqueness
         if (candidateRepository.existsByEmail(candidate.getEmail())) {
             throw new com.recruitai.agent.exception.DuplicateResourceException(
@@ -515,10 +545,13 @@ public class CandidateService {
                     // fitScore is server-computed — ignore the incoming value, recompute below
                     candidate.setResumeId(candidateDetails.getResumeId());
                     candidate.setAvatar(candidateDetails.getAvatar());
-                    if (candidateDetails.getStatus() != null && !candidateDetails.getStatus().equals(candidate.getStatus())) {
-                        candidate.setPreviousStatus(candidate.getStatus());
+                    if (isFilled(candidateDetails.getStatus())) {
+                        String nextStatus = normalizeValidStatus(candidateDetails.getStatus());
+                        if (!nextStatus.equals(candidate.getStatus())) {
+                            candidate.setPreviousStatus(candidate.getStatus());
+                        }
+                        candidate.setStatus(nextStatus);
                     }
-                    candidate.setStatus(candidateDetails.getStatus());
 
                     // Update Interview Fields
                     candidate.setInterviewDate(candidateDetails.getInterviewDate());
@@ -619,10 +652,7 @@ public class CandidateService {
     }
 
     public Candidate updateCandidateStatus(String id, String status) {
-        if (status == null || status.isBlank()) {
-            throw new IllegalArgumentException("Status is required.");
-        }
-        String trimmedStatus = status.trim();
+        String trimmedStatus = normalizeValidStatus(status);
         return candidateRepository.findById(id)
                 .map(candidate -> {
                     String previous = candidate.getStatus();

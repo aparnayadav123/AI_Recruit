@@ -15,6 +15,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -23,18 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class CandidateStatusUpdateTest {
 
-    @Test
-    @DisplayName("TC-CAND-010 / Bug-004: PATCH /api/candidates/{id}/status records previousStatus and writes audit entry")
-    void updateCandidateStatusRecordsPreviousStatusAndAudit() throws Exception {
-        Candidate existing = new Candidate();
-        existing.setId("CAN-1");
-        existing.setName("Test Candidate");
-        existing.setEmail("test.cand@example.com");
-        existing.setStatus("New");
-        existing.setJobId("JOB-1");
-
-        List<String> auditCalls = new ArrayList<>();
-
+    private MockMvc buildMockMvc(Candidate existing, List<String> auditCalls, AtomicBoolean savedCalled) {
         CandidateRepository repoProxy = (CandidateRepository) Proxy.newProxyInstance(
                 CandidateRepository.class.getClassLoader(),
                 new Class<?>[]{CandidateRepository.class},
@@ -43,6 +33,7 @@ class CandidateStatusUpdateTest {
                         return Optional.of(existing);
                     }
                     if ("save".equals(method.getName())) {
+                        savedCalled.set(true);
                         return args[0];
                     }
                     return null;
@@ -74,9 +65,28 @@ class CandidateStatusUpdateTest {
         CandidateController controller = new CandidateController();
         ReflectionTestUtils.setField(controller, "candidateService", service);
 
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
+        return MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+    }
+
+    private static Candidate sampleCandidate() {
+        Candidate existing = new Candidate();
+        existing.setId("CAN-1");
+        existing.setName("Test Candidate");
+        existing.setEmail("test.cand@example.com");
+        existing.setStatus("New");
+        existing.setJobId("JOB-1");
+        return existing;
+    }
+
+    @Test
+    @DisplayName("TC-CAND-010 / Bug-004: PATCH /api/candidates/{id}/status records previousStatus and writes audit entry")
+    void updateCandidateStatusRecordsPreviousStatusAndAudit() throws Exception {
+        Candidate existing = sampleCandidate();
+        List<String> auditCalls = new ArrayList<>();
+        AtomicBoolean savedCalled = new AtomicBoolean(false);
+        MockMvc mockMvc = buildMockMvc(existing, auditCalls, savedCalled);
 
         mockMvc.perform(patch("/api/candidates/CAN-1/status")
                         .param("status", "Interview"))
@@ -84,9 +94,31 @@ class CandidateStatusUpdateTest {
                 .andExpect(jsonPath("$.status").value("Interview"))
                 .andExpect(jsonPath("$.previousStatus").value("New"));
 
+        assertThat(savedCalled.get()).isTrue();
         assertThat(existing.getPreviousStatus()).isEqualTo("New");
         assertThat(existing.getStatus()).isEqualTo("Interview");
         assertThat(auditCalls).hasSize(1);
         assertThat(auditCalls.get(0)).contains("STATUS_CHANGE").contains("New->Interview");
+    }
+
+    @Test
+    @DisplayName("TC-CAND-011 / Bug-005: PATCH /api/candidates/{id}/status with invalid status returns 400 and leaves status unchanged")
+    void updateCandidateStatusRejectsInvalidStatus() throws Exception {
+        Candidate existing = sampleCandidate();
+        List<String> auditCalls = new ArrayList<>();
+        AtomicBoolean savedCalled = new AtomicBoolean(false);
+        MockMvc mockMvc = buildMockMvc(existing, auditCalls, savedCalled);
+
+        mockMvc.perform(patch("/api/candidates/CAN-1/status")
+                        .param("status", "XYZ"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("error"))
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Invalid candidate status")));
+
+        assertThat(savedCalled.get()).isFalse();
+        assertThat(existing.getStatus()).isEqualTo("New");
+        assertThat(existing.getPreviousStatus()).isNull();
+        assertThat(auditCalls).isEmpty();
     }
 }
