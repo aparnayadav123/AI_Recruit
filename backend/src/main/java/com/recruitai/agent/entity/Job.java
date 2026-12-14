@@ -3,7 +3,6 @@ package com.recruitai.agent.entity;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.data.mongodb.core.mapping.Field;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
@@ -55,14 +54,6 @@ public class Job {
 
     @Field("experience_level")
     private String experienceLevel;
-
-    @Min(value = 0, message = "Minimum experience must be non-negative")
-    @Field("experience_min")
-    private Double experienceMin;
-
-    @Min(value = 0, message = "Maximum experience must be non-negative")
-    @Field("experience_max")
-    private Double experienceMax;
 
     @Field("hiring_manager")
     private String hiringManager;
@@ -195,22 +186,6 @@ public class Job {
         this.experienceLevel = experienceLevel;
     }
 
-    public Double getExperienceMin() {
-        return experienceMin;
-    }
-
-    public void setExperienceMin(Double experienceMin) {
-        this.experienceMin = experienceMin;
-    }
-
-    public Double getExperienceMax() {
-        return experienceMax;
-    }
-
-    public void setExperienceMax(Double experienceMax) {
-        this.experienceMax = experienceMax;
-    }
-
     public List<SkillWeight> getSkills() {
         return skills;
     }
@@ -341,9 +316,6 @@ public class Job {
      * Get minimum experience requirement (extracted from experienceLevel)
      */
     public Double getMinExperience() {
-        if (experienceMin != null) {
-            return experienceMin;
-        }
         if (experienceLevel == null || experienceLevel.trim().isEmpty()) {
             return 0.0;
         }

@@ -71,9 +71,6 @@ class JobControllerValidationTest {
                 .andExpect(jsonPath("$.status").value("Open"))
                 .andExpect(jsonPath("$.publishedToCareers").value(false))
                 .andExpect(jsonPath("$.employmentType").value("Full-time"))
-                .andExpect(jsonPath("$.experienceMin").value(4.0))
-                .andExpect(jsonPath("$.experienceMax").value(8.0))
-                .andExpect(jsonPath("$.experienceLevel").value("4-8 years"))
                 .andExpect(jsonPath("$.skills[0].name").value("Java"))
                 .andExpect(jsonPath("$.skills[0].weight").value(50));
     }
@@ -103,7 +100,7 @@ class JobControllerValidationTest {
     }
 
     @Test
-    @DisplayName("TC-JOB-02: POST /api/jobs with missing title returns 400 standard error envelope")
+    @DisplayName("TC-JOB-02 / Bug-007: POST /api/jobs with missing title and string skills returns 400 standard error envelope")
     void createJobMissingTitleReturns400() throws Exception {
         String payload = """
                 {
@@ -111,7 +108,8 @@ class JobControllerValidationTest {
                   "department": "Engineering",
                   "industry": "Information Technology",
                   "location": "Nellore, AP",
-                  "skills": ["Java"]
+                  "type": "Full-time",
+                  "skills": ["Java", "Spring Boot", "MongoDB"]
                 }
                 """;
 
@@ -125,8 +123,8 @@ class JobControllerValidationTest {
     }
 
     @Test
-    @DisplayName("TC-JOB-03: POST /api/jobs with experienceMin > experienceMax returns 400")
-    void createJobInvalidExperienceRangeReturns400() throws Exception {
+    @DisplayName("TC-JOB-03 / Bug-008: POST /api/jobs discards unmapped experienceMin and experienceMax and returns 201 without them")
+    void createJobDiscardsUnmappedExperienceMinAndMax() throws Exception {
         String payload = """
                 {
                   "title": "Senior Java Developer",
@@ -134,18 +132,21 @@ class JobControllerValidationTest {
                   "department": "Engineering",
                   "industry": "Information Technology",
                   "location": "Nellore, AP",
+                  "type": "Full-time",
+                  "skills": ["Java", "Spring Boot", "MongoDB"],
+                  "description": "Own and scale the RecruitAI backend services on Spring Boot and MongoDB, including the matching engine.",
+                  "salary": "₹5L - ₹18L",
                   "experienceMin": 8,
-                  "experienceMax": 4,
-                  "skills": ["Java"]
+                  "experienceMax": 4
                 }
                 """;
 
         mockMvc.perform(post("/api/jobs")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value("error"))
-                .andExpect(jsonPath("$.timestamp").exists())
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("cannot be greater than maximum experience")));
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("Open"))
+                .andExpect(jsonPath("$.experienceMin").doesNotExist())
+                .andExpect(jsonPath("$.experienceMax").doesNotExist());
     }
 }
