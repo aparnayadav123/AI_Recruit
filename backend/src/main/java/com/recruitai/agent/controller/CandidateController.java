@@ -182,9 +182,14 @@ public class CandidateController {
         return ResponseEntity.ok(candidates.map(this::convertToDto));
     }
 
+    private static final java.util.Set<String> ALLOWED_SORT_FIELDS = java.util.Set.of(
+            "id", "sequenceId", "name", "email", "role", "experience",
+            "fitScore", "status", "source", "createdAt", "updatedAt", "noticePeriod");
+
     /**
      * Parse a "field,dir" sort string (e.g. "createdAt,desc") into a {@link Sort}.
-     * Falls back to newest-first by createdAt when the value is missing or malformed.
+     * Falls back to newest-first by createdAt when the value is missing or blank,
+     * and rejects unknown sort fields with 400 Bad Request.
      */
     private Sort parseSort(String sort) {
         if (sort == null || sort.isBlank()) {
@@ -195,6 +200,9 @@ public class CandidateController {
         if (field.isEmpty()) {
             field = "createdAt";
         }
+        if (!ALLOWED_SORT_FIELDS.contains(field)) {
+            throw new IllegalArgumentException("Invalid sort field: " + field);
+        }
         Sort.Direction dir = (parts.length > 1 && "asc".equalsIgnoreCase(parts[1].trim()))
                 ? Sort.Direction.ASC
                 : Sort.Direction.DESC;
@@ -203,14 +211,12 @@ public class CandidateController {
 
     // ---------------- FILTERS ----------------
     @GetMapping("/status/{status}")
-    public ResponseEntity<Page<CandidateDto>> getCandidatesByStatus(
-            @PathVariable String status,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
-
-        Pageable pageable = PageRequest.of(page, size);
-        Page<Candidate> candidates = candidateService.getCandidatesByStatus(status, pageable);
-        return ResponseEntity.ok(candidates.map(this::convertToDto));
+    public ResponseEntity<List<CandidateDto>> getCandidatesByStatus(@PathVariable String status) {
+        List<CandidateDto> candidates = candidateService.getCandidatesByStatus(status)
+                .stream()
+                .map(this::convertToDto)
+                .collect(Collectors.toList());
+        return ResponseEntity.ok(candidates);
     }
 
     @GetMapping("/job/{jobId}")
@@ -245,12 +251,9 @@ public class CandidateController {
     }
 
     private void validatePhone(String phone) {
-        if (phone != null && !phone.isBlank()) {
-            String p = phone.trim();
-            String digits = p.replaceAll("\\D", "");
-            boolean hasInvalid = !p.matches("^[+]?[0-9\\s\\-()]+$");
-            if (hasInvalid || digits.length() < 10 || digits.length() > 15) {
-                throw new IllegalArgumentException("Enter a valid phone number (10-15 digits).");
+        if (phone != null && !phone.isEmpty()) {
+            if (!phone.matches("^[0-9]{10}$")) {
+                throw new IllegalArgumentException("Enter a valid phone number (10 digits).");
             }
         }
     }
@@ -279,9 +282,12 @@ public class CandidateController {
     @PatchMapping("/{id}/assign-job")
     public ResponseEntity<CandidateDto> assignCandidateJob(
             @PathVariable String id,
-            @RequestParam String jobId,
+            @RequestParam(required = false) String jobId,
             @RequestParam(required = false) String role,
             @RequestParam(required = false) String jobAssignedBy) {
+        if (jobId == null) {
+            throw new IllegalArgumentException("jobId is required.");
+        }
 
         Candidate updated = candidateService.assignJob(id, jobId, role, jobAssignedBy);
         return ResponseEntity.ok(convertToDto(updated));
@@ -345,24 +351,7 @@ public class CandidateController {
 
     @GetMapping("/statistics")
     public ResponseEntity<Map<String, Long>> getCandidateStatistics() {
-
-        Map<String, Long> stats = new HashMap<>();
-
-        try {
-            stats.put("total", candidateService.getTotalCandidatesCount());
-            stats.put("active", candidateService.getCandidatesCountByStatusIn(
-                    List.of("New", "Screening", "Shortlisted", "Interview", "Offer")));
-            stats.put("screening", candidateService.getCandidatesCountByStatusIn(List.of("New", "Screening")));
-            stats.put("shortlisted", candidateService.getCandidatesCountByStatus("Shortlisted"));
-            stats.put("interview", candidateService.getCandidatesCountByStatus("Interview"));
-            stats.put("offer", candidateService.getCandidatesCountByStatus("Offer"));
-            stats.put("hired", candidateService.getCandidatesCountByStatus("Hired"));
-            stats.put("rejected", candidateService.getCandidatesCountByStatus("Rejected"));
-        } catch (Exception e) {
-            log.error("Error fetching candidate stats: ", e);
-        }
-
-        return ResponseEntity.ok(stats);
+        return ResponseEntity.ok(candidateService.getCandidateStatistics());
     }
 
     @GetMapping("/trends")

@@ -126,6 +126,8 @@ public class CandidateService {
         return s != null && !s.isBlank();
     }
 
+    private static final Object CREATE_LOCK = new Object();
+
     // ✅ CREATE (COLLECTION WILL BE CREATED HERE)
     public Candidate createCandidate(Candidate candidate) {
         if (candidate.getStatus() == null || candidate.getStatus().isBlank()) {
@@ -133,27 +135,45 @@ public class CandidateService {
         } else {
             candidate.setStatus(normalizeValidStatus(candidate.getStatus()));
         }
-        // STRICT DUPLICATE CHECK: Global Email Uniqueness
-        if (candidateRepository.existsByEmail(candidate.getEmail())) {
-            throw new com.recruitai.agent.exception.DuplicateResourceException(
-                    "Candidate with email " + candidate.getEmail() + " already exists in the system.");
-        }
 
-        // STRICT DUPLICATE CHECK: Global LinkedIn Uniqueness
-        if (candidate.getLinkedinUrl() != null && !candidate.getLinkedinUrl().isBlank()) {
-            if (candidateRepository.existsByLinkedinUrl(candidate.getLinkedinUrl())) {
+        Candidate created;
+        synchronized (CREATE_LOCK) {
+            // STRICT DUPLICATE CHECK: Global Email Uniqueness
+            if (candidateRepository.existsByEmail(candidate.getEmail())) {
                 throw new com.recruitai.agent.exception.DuplicateResourceException(
-                        "Candidate with LinkedIn URL " + candidate.getLinkedinUrl() + " already exists in the system.");
+                        "Candidate with email " + candidate.getEmail() + " already exists in the system.");
             }
+
+            // STRICT DUPLICATE CHECK: Global LinkedIn Uniqueness
+            if (candidate.getLinkedinUrl() != null && !candidate.getLinkedinUrl().isBlank()) {
+                if (candidateRepository.existsByLinkedinUrl(candidate.getLinkedinUrl())) {
+                    throw new com.recruitai.agent.exception.DuplicateResourceException(
+                            "Candidate with LinkedIn URL " + candidate.getLinkedinUrl() + " already exists in the system.");
+                }
+            }
+
+            candidate.setCreatedAt(LocalDateTime.now());
+            recomputeFitScore(candidate);
+
+            // Smallest unused number → consecutive, gap-free IDs (reclaims slots freed by deletes).
+            // Guard against parallel sequenceId collisions with lock + retry.
+            Candidate saved = null;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                candidate.setSequenceId(sequenceService.nextConsecutiveSeq());
+                try {
+                    saved = candidateRepository.save(candidate);
+                    break;
+                } catch (org.springframework.dao.DuplicateKeyException ex) {
+                    String msg = ex.getMessage() != null ? ex.getMessage() : "";
+                    if (msg.contains("sequenceId") && attempt < 2) {
+                        log.warn("Sequence ID collision on attempt {}, retrying...", attempt + 1);
+                        continue;
+                    }
+                    throw ex;
+                }
+            }
+            created = saved;
         }
-
-        candidate.setCreatedAt(LocalDateTime.now());
-
-        // Smallest unused number → consecutive, gap-free IDs (reclaims slots freed by deletes).
-        candidate.setSequenceId(sequenceService.nextConsecutiveSeq());
-
-        recomputeFitScore(candidate);
-        Candidate created = candidateRepository.save(candidate);
 
         // Generate initial skill proficiency matrix (best-effort)
         try {
@@ -505,7 +525,13 @@ public class CandidateService {
     }
 
     public Page<Candidate> getCandidatesByStatus(String status, Pageable pageable) {
-        return candidateRepository.findByStatus(status, pageable);
+        String canonical = normalizeValidStatus(status);
+        return candidateRepository.findByStatus(canonical, pageable);
+    }
+
+    public List<Candidate> getCandidatesByStatus(String status) {
+        String canonical = normalizeValidStatus(status);
+        return candidateRepository.findByStatusIgnoreCase(canonical);
     }
 
     public Page<Candidate> searchCandidates(String search, Pageable pageable) {
@@ -781,7 +807,47 @@ public class CandidateService {
     }
 
     public List<Candidate> getCandidatesByJobId(String jobId) {
+        if (jobId == null || jobId.isBlank() || !jobRepository.existsById(jobId)) {
+            throw new com.recruitai.agent.exception.ResourceNotFoundException("Job", jobId);
+        }
         return candidateRepository.findByJobId(jobId);
+    }
+
+    public java.util.Map<String, Long> getCandidateStatistics() {
+        List<Candidate> all = candidateRepository.findAll();
+        long screening = 0;
+        long shortlisted = 0;
+        long interview = 0;
+        long offer = 0;
+        long hired = 0;
+        long rejected = 0;
+
+        for (Candidate c : all) {
+            String raw = c.getStatus() == null ? "" : c.getStatus().trim().toLowerCase();
+            switch (raw) {
+                case "shortlisted" -> shortlisted++;
+                case "interview" -> interview++;
+                case "offer" -> offer++;
+                case "hired" -> hired++;
+                case "rejected" -> rejected++;
+                // "new", "screening", "withdrawn", null/blank, or legacy unknown values fall into screening
+                default -> screening++;
+            }
+        }
+
+        long active = screening + shortlisted + interview + offer;
+        long total = active + hired + rejected;
+
+        java.util.Map<String, Long> stats = new java.util.HashMap<>();
+        stats.put("total", total);
+        stats.put("active", active);
+        stats.put("screening", screening);
+        stats.put("shortlisted", shortlisted);
+        stats.put("interview", interview);
+        stats.put("offer", offer);
+        stats.put("hired", hired);
+        stats.put("rejected", rejected);
+        return stats;
     }
 
     public long getCandidatesCountByStatusIn(List<String> statuses) {

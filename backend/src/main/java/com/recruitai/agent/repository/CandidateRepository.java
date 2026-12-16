@@ -32,6 +32,8 @@ public interface CandidateRepository extends MongoRepository<Candidate, String> 
 
     List<Candidate> findByStatus(String status);
 
+    List<Candidate> findByStatusIgnoreCase(String status);
+
     Page<Candidate> findByStatus(String status, Pageable pageable);
 
     @Query("{ '$or': [ " +

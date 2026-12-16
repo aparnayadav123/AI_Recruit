@@ -92,25 +92,35 @@ public class DeletionRequestController {
         return ResponseEntity.ok(service.listAll());
     }
 
+    private String extractField(Object body, String key) {
+        if (body instanceof Map<?, ?> map) {
+            Object val = map.get(key);
+            return val != null ? String.valueOf(val) : null;
+        }
+        return null;
+    }
+
     @PostMapping("/{id}/approve")
-    public ResponseEntity<?> approve(@PathVariable String id, @RequestBody(required = false) Map<String, String> body) {
+    public ResponseEntity<?> approve(@PathVariable String id, @RequestBody(required = false) Object body) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String email = currentEmail(auth);
+        String bodyDecider = extractField(body, "decidedByEmail");
         if (email == null || "anonymousUser".equalsIgnoreCase(email)) {
-            email = (body != null && body.get("decidedByEmail") != null) ? body.get("decidedByEmail") : "manager@recruitai.com";
+            email = bodyDecider != null ? bodyDecider : "manager@recruitai.com";
         }
-        String notes = body != null ? body.get("notes") : null;
+        String notes = extractField(body, "notes");
         return ResponseEntity.ok(service.approve(id, email, displayName(email), notes));
     }
 
     @PostMapping("/{id}/reject")
-    public ResponseEntity<?> reject(@PathVariable String id, @RequestBody(required = false) Map<String, String> body) {
+    public ResponseEntity<?> reject(@PathVariable String id, @RequestBody(required = false) Object body) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String email = currentEmail(auth);
+        String bodyDecider = extractField(body, "decidedByEmail");
         if (email == null || "anonymousUser".equalsIgnoreCase(email)) {
-            email = (body != null && body.get("decidedByEmail") != null) ? body.get("decidedByEmail") : "manager@recruitai.com";
+            email = bodyDecider != null ? bodyDecider : "manager@recruitai.com";
         }
-        String notes = body != null ? body.get("notes") : null;
+        String notes = extractField(body, "notes");
         return ResponseEntity.ok(service.reject(id, email, displayName(email), notes));
     }
 }

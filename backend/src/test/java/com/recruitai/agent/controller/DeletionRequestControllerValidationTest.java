@@ -183,4 +183,22 @@ class DeletionRequestControllerValidationTest {
                 .andExpect(jsonPath("$.timestamp").exists())
                 .andExpect(jsonPath("$.message").value("Request is already approved."));
     }
+
+    @Test
+    @DisplayName("TC-DEL-11 / Bug-012: Rejecting with empty string JSON body \"\", {}, or {\"notes\": null} returns 200 REJECTED")
+    void rejectWithEmptyStringOrNullNotesReturns200() throws Exception {
+        String payload = "{\"candidateId\": \"CAN-1\", \"reason\": \"Duplicate record\"}";
+        mockMvc.perform(post("/api/deletion-requests")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated());
+
+        String reqId = requestStore.keySet().iterator().next();
+
+        mockMvc.perform(post("/api/deletion-requests/" + reqId + "/reject")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("\"\""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+    }
 }

@@ -473,10 +473,8 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
   const handlePhoneBlur = () => {
     const phone = (formData.phone || '').trim();
     if (phone) {
-      const hasInvalidChars = !/^\+?[0-9\s\-()]+$/.test(phone);
-      const digitsOnly = phone.replace(/\D/g, '');
-      if (hasInvalidChars || digitsOnly.length < 10 || digitsOnly.length > 15) {
-        setPhoneError('Enter a valid phone number (10-15 digits).');
+      if (!/^[0-9]{10}$/.test(phone)) {
+        setPhoneError('Enter a valid phone number (10 digits).');
       } else {
         setPhoneError('');
       }
@@ -523,13 +521,11 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
       emailErr = `Email must not exceed ${EMAIL_MAX} characters.`;
     }
 
-    // Phone validation (BUG-037, BUG-038, BUG-039 / TC-061, TC-062, TC-063)
+    // Phone validation (strict 10 digits, no formatting characters)
     let phoneErr = '';
     if (phone) {
-      const hasInvalidChars = !/^\+?[0-9\s\-()]+$/.test(phone);
-      const digitsOnly = phone.replace(/\D/g, '');
-      if (hasInvalidChars || digitsOnly.length < 10 || digitsOnly.length > 15) {
-        phoneErr = 'Enter a valid phone number (10-15 digits).';
+      if (!/^[0-9]{10}$/.test(phone)) {
+        phoneErr = 'Enter a valid phone number (10 digits).';
       }
     }
 
