@@ -162,20 +162,47 @@ public class JobApplicationService {
     }
 
     /**
-     * Lightweight projection for the Application Tracker table — excludes heavy
-     * embedded arrays/blobs (stages, coverLetter, notes, remarks, resumeUrl) and
-     * filters deleted records directly in MongoDB.
+     * Lightweight projection for the Application Tracker table — selects only the
+     * fields rendered/exported by the tracker and omits null keys to cut payload size.
      */
-    public List<JobApplication> getTrackerApplications() {
+    public List<Map<String, Object>> getTrackerApplications() {
         Query query = new Query(Criteria.where("deleted").ne(true));
         query.with(Sort.by(Sort.Direction.DESC, "appliedDate"));
         query.fields()
-                .exclude("stages")
-                .exclude("coverLetter")
-                .exclude("notes")
-                .exclude("remarks")
-                .exclude("resumeUrl");
-        return mongoTemplate.find(query, JobApplication.class);
+                .include("candidateId")
+                .include("candidateName")
+                .include("jobId")
+                .include("jobTitle")
+                .include("status")
+                .include("stage")
+                .include("matchScore")
+                .include("source")
+                .include("appliedDate")
+                .include("rejectionReason")
+                .include("rejectedBy")
+                .include("rejectedDate")
+                .include("hiredDate");
+        List<JobApplication> apps = mongoTemplate.find(query, JobApplication.class);
+        List<Map<String, Object>> out = new ArrayList<>(apps.size());
+        for (JobApplication a : apps) {
+            Map<String, Object> row = new HashMap<>(16);
+            row.put("id", a.getId());
+            if (a.getCandidateId() != null) row.put("candidateId", a.getCandidateId());
+            if (a.getCandidateName() != null) row.put("candidateName", a.getCandidateName());
+            if (a.getJobId() != null) row.put("jobId", a.getJobId());
+            if (a.getJobTitle() != null) row.put("jobTitle", a.getJobTitle());
+            if (a.getStatus() != null) row.put("status", a.getStatus().name());
+            if (a.getStage() != null) row.put("stage", a.getStage());
+            if (a.getMatchScore() != null) row.put("matchScore", a.getMatchScore());
+            if (a.getSource() != null) row.put("source", a.getSource());
+            if (a.getAppliedDate() != null) row.put("appliedDate", a.getAppliedDate().toString());
+            if (a.getRejectionReason() != null) row.put("rejectionReason", a.getRejectionReason());
+            if (a.getRejectedBy() != null) row.put("rejectedBy", a.getRejectedBy());
+            if (a.getRejectedDate() != null) row.put("rejectedDate", a.getRejectedDate().toString());
+            if (a.getHiredDate() != null) row.put("hiredDate", a.getHiredDate().toString());
+            out.add(row);
+        }
+        return out;
     }
 
     public Page<JobApplication> getApplicationsByStatus(ApplicationStatus status, Pageable pageable) {

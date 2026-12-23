@@ -43,10 +43,23 @@ const ApplicationTracker: React.FC = () => {
     const [statusFilter, setStatusFilter] = useState('All');
 
     useEffect(() => {
+        let cancelled = false;
         (async () => {
             if (initialCache.length === 0) setLoading(true);
             setError(null);
             try {
+                // On cold cache, render the first 50 rows immediately (<1s) while loading the full tracker in the background.
+                if (initialCache.length === 0) {
+                    try {
+                        const fastRes = await api.get('/applications?page=0&size=50&sortBy=appliedDate&sortDir=desc');
+                        const fastRows: JobApplication[] = (fastRes.data?.content || fastRes.data || []).filter((a: JobApplication) => !a.deleted);
+                        if (!cancelled && fastRows.length > 0) {
+                            setApps(fastRows);
+                            setLoading(false);
+                        }
+                    } catch { /* fall through to full load */ }
+                }
+
                 let data: JobApplication[] = [];
                 try {
                     const res = await api.get('/applications/tracker');
@@ -57,18 +70,21 @@ const ApplicationTracker: React.FC = () => {
                     data = res.data?.content || res.data || [];
                 }
                 const visible = data.filter(a => !a.deleted);
-                setApps(visible);
-                try { localStorage.setItem(TRACKER_CACHE_KEY, JSON.stringify(visible)); } catch { /* ignore */ }
+                if (!cancelled) {
+                    setApps(visible);
+                    try { localStorage.setItem(TRACKER_CACHE_KEY, JSON.stringify(visible)); } catch { /* ignore */ }
+                }
             } catch (e) {
                 console.error(e);
-                if (initialCache.length === 0) {
+                if (!cancelled && initialCache.length === 0) {
                     setError('Failed to load applications.');
                     setApps([]);
                 }
             } finally {
-                setLoading(false);
+                if (!cancelled) setLoading(false);
             }
         })();
+        return () => { cancelled = true; };
     }, []);
 
     const statuses = useMemo(() => {

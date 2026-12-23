@@ -94,7 +94,7 @@ public class JobApplicationController {
     }
 
     @GetMapping("/tracker")
-    public ResponseEntity<List<JobApplication>> getTrackerApplications() {
+    public ResponseEntity<List<java.util.Map<String, Object>>> getTrackerApplications() {
         return ResponseEntity.ok(applicationService.getTrackerApplications());
     }
 
