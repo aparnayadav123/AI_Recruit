@@ -222,9 +222,19 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
     return 'bg-emerald-500';
   };
 
+  const isCareersPortalSource = (source?: string) => {
+    const s = (source || '').trim().toLowerCase();
+    return s === 'careers portal' || s === 'careers_portal';
+  };
+
   // ============== FILTERING ==============
+  const visibleCandidates = React.useMemo(
+    () => candidates.filter(c => !isCareersPortalSource(c.source)),
+    [candidates]
+  );
+
   const filteredCandidates = React.useMemo(() => {
-    let filtered = [...candidates];
+    let filtered = [...visibleCandidates];
 
     const rawQ = (localSearch || searchQuery).trim();
     const q = rawQ.toLowerCase();
@@ -285,7 +295,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
     });
 
     return filtered;
-  }, [searchQuery, localSearch, selectedSkill, selectedJob, selectedSource, candidates, statusParam]);
+  }, [searchQuery, localSearch, selectedSkill, selectedJob, selectedSource, visibleCandidates, statusParam]);
 
   useEffect(() => {
     if (highlightId && filteredCandidates.length > 0) {
@@ -649,7 +659,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
               <h2 className="text-lg font-black text-gray-900 tracking-tight leading-none">Candidate Database</h2>
               <p className="text-[10px] text-gray-600 font-medium leading-none mt-1">
                 Found {filteredCandidates.length} {filteredCandidates.length === 1 ? 'profile' : 'profiles'}
-                {filteredCandidates.length !== candidates.length && <> &nbsp;|&nbsp; filtered from {candidates.length}</>}
+                {filteredCandidates.length !== visibleCandidates.length && <> &nbsp;|&nbsp; filtered from {visibleCandidates.length}</>}
               </p>
             </div>
           </div>
@@ -715,7 +725,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
                 className="h-9 pl-9 pr-8 bg-white border border-slate-300 rounded-lg outline-none text-[11px] font-bold text-gray-600 appearance-none w-[160px] truncate cursor-pointer hover:border-indigo-100 transition-all shadow-sm"
               >
                 <option>All Skills</option>
-                {Array.from(new Set(candidates.flatMap(c => c.skills || []))).map(skill => (
+                {Array.from(new Set(visibleCandidates.flatMap(c => c.skills || []))).map(skill => (
                   <option key={skill} value={skill}>{skill}</option>
                 ))}
               </select>
@@ -743,7 +753,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
                 className="h-9 pl-9 pr-8 bg-white border border-slate-300 rounded-lg outline-none text-[11px] font-bold text-gray-600 appearance-none w-[150px] truncate cursor-pointer hover:border-indigo-100 transition-all shadow-sm"
               >
                 <option>All Sources</option>
-                {Array.from(new Set(['OryFolks', ...candidates.map(c => c.source || 'Direct')])).map(src => (
+                {Array.from(new Set(['OryFolks', ...visibleCandidates.map(c => c.source || 'Direct')])).map(src => (
                   <option key={src} value={src}>{src}</option>
                 ))}
               </select>
