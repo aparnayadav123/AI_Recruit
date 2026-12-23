@@ -114,6 +114,10 @@ public class ResumeEnrichmentService {
                     if ((c.getReasonForChange() == null || c.getReasonForChange().isBlank()) && ai.getReasonForChange() != null) {
                         c.setReasonForChange(ai.getReasonForChange()); changed = true;
                     }
+                    if ((c.getPhone() == null || c.getPhone().isBlank() || "Not Found".equalsIgnoreCase(c.getPhone()))
+                            && ai.getPhone() != null && !ai.getPhone().isBlank()) {
+                        c.setPhone(ai.getPhone()); changed = true;
+                    }
                     if ((c.getRecentlyAppliedCompanies() == null || c.getRecentlyAppliedCompanies().isBlank()) && ai.getRecentlyAppliedCompanies() != null) {
                         c.setRecentlyAppliedCompanies(ai.getRecentlyAppliedCompanies()); changed = true;
                     }

@@ -204,12 +204,20 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         resumeRepository.save(resume);
 
         String text = "";
-        try {
-            text = TIKA.parseToString(new ByteArrayInputStream(fileBytes));
-            if (text == null)
-                text = "";
-        } catch (Exception e) {
-            logger.error("Resume text extraction failed", e);
+        String contentType = file.getContentType();
+        String originalFilename = file.getOriginalFilename();
+        boolean isPlainText = (contentType != null && contentType.toLowerCase().startsWith("text/plain"))
+                || (originalFilename != null && originalFilename.toLowerCase().endsWith(".txt"));
+        if (isPlainText) {
+            text = new String(fileBytes, java.nio.charset.StandardCharsets.UTF_8);
+        } else {
+            try {
+                text = TIKA.parseToString(new ByteArrayInputStream(fileBytes));
+                if (text == null)
+                    text = "";
+            } catch (Exception e) {
+                logger.error("Resume text extraction failed", e);
+            }
         }
 
         // Clean text if it looks like binary garbage
@@ -297,7 +305,7 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         String assignedJobId = tempMatch.getJobId();
         Candidate candidate = (parsed.getEmail() != null)
                 ? existingByEmail.orElse(null)
-                : candidateRepository.findByEmailAndJobId(lookupEmail, assignedJobId).orElse(null);
+                : null;
 
         if (candidate != null) {
             logger.info("Updating existing application for {} - Job: {}", lookupEmail, assignedJobId);
@@ -324,7 +332,7 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         candidate.setSkills(parsed.getSkills());
         candidate.setExperience(parsed.getExperience());
         candidate.setEducation(parsed.getEducation());
-        candidate.setPhone(phoneExtractionService.extractPhone(text, parsed.getAuditLog()));
+        candidate.setPhone((parsed.getPhone() != null && !parsed.getPhone().isBlank()) ? parsed.getPhone() : "Not Found");
         candidate.setSource(source);
         candidate.setResumeId(resume.getId());
         candidate.setUpdatedAt(LocalDateTime.now());
