@@ -10,6 +10,9 @@ import com.recruitai.agent.repository.JobRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -46,6 +49,8 @@ public class RediscoveryService {
     private JobApplicationRepository applicationRepository;
     @Autowired
     private FitScoreService fitScoreService;
+    @Autowired
+    private MongoTemplate mongoTemplate;
 
     public List<Map<String, Object>> getSuggestedForJob(String jobId) {
         List<Map<String, Object>> out = new ArrayList<>();
@@ -55,10 +60,12 @@ public class RediscoveryService {
         }
         double required = job.getMinExperience() != null ? job.getMinExperience() : 0.0;
 
-        // Rejection history across all jobs: candidateId -> joined reason text.
+        // Rejection history across all jobs: projected to candidateId + rejectionReason.
         Map<String, String> rejReason = new HashMap<>();
         Set<String> rejectedIds = new HashSet<>();
-        for (JobApplication a : applicationRepository.findByStatus(ApplicationStatus.REJECTED)) {
+        Query rejQuery = new Query(Criteria.where("status").is(ApplicationStatus.REJECTED));
+        rejQuery.fields().include("candidateId").include("rejectionReason");
+        for (JobApplication a : mongoTemplate.find(rejQuery, JobApplication.class)) {
             rejectedIds.add(a.getCandidateId());
             if (a.getRejectionReason() != null && !a.getRejectionReason().isBlank()) {
                 rejReason.merge(a.getCandidateId(), a.getRejectionReason(), (x, y) -> x + "; " + y);
@@ -67,13 +74,23 @@ public class RediscoveryService {
 
         // Candidates already active on THIS job are in-pipeline, not "suggestions".
         Set<String> onThisJob = new HashSet<>();
-        for (JobApplication a : applicationRepository.findByJobId(jobId)) {
+        Query jobAppQuery = new Query(Criteria.where("jobId").is(jobId));
+        jobAppQuery.fields().include("candidateId").include("status");
+        for (JobApplication a : mongoTemplate.find(jobAppQuery, JobApplication.class)) {
             if (a.getStatus() != ApplicationStatus.REJECTED && a.getStatus() != ApplicationStatus.WITHDRAWN) {
                 onThisJob.add(a.getCandidateId());
             }
         }
 
-        for (Candidate c : candidateRepository.findAll()) {
+        Query candQuery = new Query(Criteria.where("blocked").ne(true));
+        candQuery.fields()
+                .include("name")
+                .include("role")
+                .include("email")
+                .include("experience")
+                .include("skills")
+                .include("blocked");
+        for (Candidate c : mongoTemplate.find(candQuery, Candidate.class)) {
             if (c.getId() == null || onThisJob.contains(c.getId())) {
                 continue;
             }

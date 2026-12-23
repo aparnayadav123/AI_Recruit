@@ -102,6 +102,25 @@ public class SkillMatrixService {
         return existing;
     }
 
+    /**
+     * Batch-loads the latest non-empty SkillMatrix for every candidate in a single
+     * DB read, eliminating up to 100 per-candidate HTTP calls from SkillsMatrix.
+     */
+    public Map<String, SkillMatrix> getLatestAll() {
+        List<SkillMatrix> all = skillMatrixRepository.findAll();
+        Map<String, SkillMatrix> latest = new HashMap<>();
+        for (SkillMatrix sm : all) {
+            if (sm == null || sm.getCandidateId() == null) continue;
+            if (sm.getSkillMetrics() == null || sm.getSkillMetrics().isEmpty()) continue;
+            SkillMatrix prev = latest.get(sm.getCandidateId());
+            if (prev == null || (sm.getUpdatedAt() != null
+                    && (prev.getUpdatedAt() == null || sm.getUpdatedAt().isAfter(prev.getUpdatedAt())))) {
+                latest.put(sm.getCandidateId(), sm);
+            }
+        }
+        return latest;
+    }
+
     public List<SkillMatrix> getByJob(String jobId) {
         if (jobId == null || jobId.isBlank()) return new ArrayList<>();
         return skillMatrixRepository.findByJobId(jobId);

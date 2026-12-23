@@ -23,14 +23,33 @@ const currentActor = (): string => {
     } catch { return 'HR'; }
 };
 
+const SUGGESTED_CACHE_KEY = 'recruitai_suggested_cache_v1';
+
 const SuggestedCandidates: React.FC = () => {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     // Pre-select the job passed from the Jobs page "Sourcing" button (?jobId=…) so the
     // view opens filtered/ranked for that role (JOB-009). Falls back to the first job.
-    const [jobs, setJobs] = useState<Job[]>([]);
-    const [jobId, setJobId] = useState(searchParams.get('jobId') || '');
-    const [list, setList] = useState<Suggestion[]>([]);
+    const initialJobs = React.useMemo<Job[]>(() => {
+        try {
+            const raw = localStorage.getItem('recruitai_jobs_cache_v1') || localStorage.getItem('recruitai_jobs_list_cache_v1');
+            const parsed = raw ? JSON.parse(raw) : null;
+            return Array.isArray(parsed) ? parsed : [];
+        } catch { return []; }
+    }, []);
+    const initialJobId = searchParams.get('jobId') || (initialJobs.length ? initialJobs[0].id : '');
+    const initialSuggestions = React.useMemo<Suggestion[]>(() => {
+        if (!initialJobId) return [];
+        try {
+            const raw = localStorage.getItem(`${SUGGESTED_CACHE_KEY}_${initialJobId}`);
+            const parsed = raw ? JSON.parse(raw) : null;
+            return Array.isArray(parsed) ? parsed : [];
+        } catch { return []; }
+    }, []);
+
+    const [jobs, setJobs] = useState<Job[]>(initialJobs);
+    const [jobId, setJobId] = useState(initialJobId);
+    const [list, setList] = useState<Suggestion[]>(initialSuggestions);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
@@ -43,20 +62,34 @@ const SuggestedCandidates: React.FC = () => {
                 setJobs(content);
                 // Keep the job passed in via ?jobId=…; only auto-pick the first when none set.
                 setJobId(prev => prev || (content.length ? content[0].id : ''));
-            } catch { setJobs([]); }
+            } catch { if (initialJobs.length === 0) setJobs([]); }
         })();
     }, []);
 
     useEffect(() => {
         if (!jobId) return;
         let cancelled = false;
+        let hasCached = false;
+        try {
+            const raw = localStorage.getItem(`${SUGGESTED_CACHE_KEY}_${jobId}`);
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (Array.isArray(parsed)) {
+                setList(parsed);
+                hasCached = true;
+            }
+        } catch { /* ignore */ }
+
         (async () => {
-            setLoading(true);
+            if (!hasCached) setLoading(true);
             if (!cancelled) setError(null);
             try {
                 const res = await api.get(`/jobs/${jobId}/suggested-candidates`);
-                if (!cancelled) setList(Array.isArray(res.data) ? res.data : []);
-            } catch (e) { console.error(e); if (!cancelled) { setError('Failed to load suggestions.'); setList([]); } }
+                const items = Array.isArray(res.data) ? res.data : [];
+                if (!cancelled) {
+                    setList(items);
+                    try { localStorage.setItem(`${SUGGESTED_CACHE_KEY}_${jobId}`, JSON.stringify(items)); } catch { /* ignore */ }
+                }
+            } catch (e) { console.error(e); if (!cancelled && !hasCached) { setError('Failed to load suggestions.'); setList([]); } }
             finally { if (!cancelled) setLoading(false); }
         })();
         return () => { cancelled = true; };

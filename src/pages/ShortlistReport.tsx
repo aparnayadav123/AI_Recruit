@@ -28,9 +28,18 @@ interface ShortlistReportProps {
   searchQuery?: string;
 }
 
+const SHORTLIST_CACHE_KEY = 'recruitai_shortlist_cache_v1';
+
 const ShortlistReport: React.FC<ShortlistReportProps> = ({ searchQuery = '' }) => {
   const { highlightKeyword } = useSearch();
-  const [shortlistData, setShortlistData] = useState<Record<string, ShortlistedCandidate[]>>(mockShortlistData);
+  const initialShortlist = React.useMemo<Record<string, ShortlistedCandidate[]>>(() => {
+    try {
+      const raw = localStorage.getItem(SHORTLIST_CACHE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' ? parsed : mockShortlistData;
+    } catch { return mockShortlistData; }
+  }, []);
+  const [shortlistData, setShortlistData] = useState<Record<string, ShortlistedCandidate[]>>(initialShortlist);
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'candidates' | 'positions' | 'days'>('all');
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const navigate = useNavigate();
@@ -79,6 +88,7 @@ const ShortlistReport: React.FC<ShortlistReportProps> = ({ searchQuery = '' }) =
         });
 
         setShortlistData(groupedByRole);
+        try { localStorage.setItem(SHORTLIST_CACHE_KEY, JSON.stringify(groupedByRole)); } catch { /* ignore */ }
       } catch (error) {
         console.error("Failed to fetch candidates for shortlist:", error);
       }

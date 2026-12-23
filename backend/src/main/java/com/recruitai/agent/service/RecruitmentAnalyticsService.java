@@ -1,19 +1,22 @@
 package com.recruitai.agent.service;
 
 import com.recruitai.agent.entity.InterviewStage;
+import com.recruitai.agent.entity.Job;
 import com.recruitai.agent.entity.JobApplication;
 import com.recruitai.agent.entity.JobApplication.ApplicationStatus;
-import com.recruitai.agent.repository.JobApplicationRepository;
 import com.recruitai.agent.repository.JobRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Reports & Analytics — recruitment funnel metrics computed from the (additive) application
@@ -25,20 +28,49 @@ public class RecruitmentAnalyticsService {
     @Autowired
     private JobRepository jobRepository;
     @Autowired
-    private JobApplicationRepository applicationRepository;
+    private MongoTemplate mongoTemplate;
 
     public Map<String, Object> getOverview() {
         Map<String, Object> out = new LinkedHashMap<>();
 
-        List<JobApplication> apps = new ArrayList<>(applicationRepository.findAll());
-        apps.removeIf(JobApplication::isDeleted);
+        CompletableFuture<Long> jobCountFut = CompletableFuture.supplyAsync(() -> jobRepository.count());
+
+        CompletableFuture<List<JobApplication>> appsFut = CompletableFuture.supplyAsync(() -> {
+            Query appQuery = new Query(Criteria.where("deleted").ne(true));
+            appQuery.fields()
+                    .include("status")
+                    .include("deleted")
+                    .include("stages.name")
+                    .include("stages.outcome")
+                    .include("stages.date")
+                    .include("appliedDate")
+                    .include("hiredDate")
+                    .include("source")
+                    .include("jobId")
+                    .include("rejectionReason");
+            return mongoTemplate.find(appQuery, JobApplication.class);
+        });
+
+        CompletableFuture<Map<String, String>> jobDeptFut = CompletableFuture.supplyAsync(() -> {
+            Query jobQuery = new Query();
+            jobQuery.fields().include("department");
+            Map<String, String> jobDept = new HashMap<>();
+            mongoTemplate.find(jobQuery, Job.class).forEach(j -> jobDept.put(j.getId(),
+                    j.getDepartment() == null || j.getDepartment().isBlank() ? "General" : j.getDepartment()));
+            return jobDept;
+        });
+
+        CompletableFuture.allOf(jobCountFut, appsFut, jobDeptFut).join();
+
+        List<JobApplication> apps = appsFut.join();
+        Map<String, String> jobDept = jobDeptFut.join();
         long total = apps.size();
 
         long interviewed = apps.stream().filter(this::reachedInterview).count();
         long hired = apps.stream().filter(a -> a.getStatus() == ApplicationStatus.HIRED).count();
         long rejected = apps.stream().filter(a -> a.getStatus() == ApplicationStatus.REJECTED).count();
 
-        out.put("totalJobs", jobRepository.count());
+        out.put("totalJobs", jobCountFut.join());
         out.put("totalApplications", total);
         out.put("interviewConversionRate", pct(interviewed, total));
         out.put("hiringConversionRate", pct(hired, total));
@@ -48,7 +80,7 @@ public class RecruitmentAnalyticsService {
         out.put("rejected", rejected);
         out.put("avgTimeToHireDays", avgTimeToHireDays(apps));
         out.put("sourceAnalysis", sourceAnalysis(apps));
-        out.put("departmentHiring", departmentHiring(apps));
+        out.put("departmentHiring", departmentHiring(apps, jobDept));
         out.put("rejectionReasons", rejectionReasons(apps));
         return out;
     }
@@ -107,11 +139,7 @@ public class RecruitmentAnalyticsService {
         return m;
     }
 
-    private Map<String, Long> departmentHiring(List<JobApplication> apps) {
-        Map<String, String> jobDept = new HashMap<>();
-        jobRepository.findAll().forEach(j -> jobDept.put(j.getId(),
-                j.getDepartment() == null || j.getDepartment().isBlank() ? "General" : j.getDepartment()));
-
+    private Map<String, Long> departmentHiring(List<JobApplication> apps, Map<String, String> jobDept) {
         Map<String, Long> m = new LinkedHashMap<>();
         for (JobApplication a : apps) {
             if (a.getStatus() == ApplicationStatus.HIRED) {

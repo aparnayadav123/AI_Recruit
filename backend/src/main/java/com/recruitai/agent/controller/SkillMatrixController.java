@@ -30,6 +30,11 @@ public class SkillMatrixController {
         }
     }
 
+    @GetMapping("/latest")
+    public ResponseEntity<java.util.Map<String, SkillMatrix>> getLatestAll() {
+        return ResponseEntity.ok(skillMatrixService.getLatestAll());
+    }
+
     @GetMapping("/candidate/{candidateId}")
     public ResponseEntity<List<SkillMatrix>> getByCandidate(@PathVariable String candidateId) {
         return ResponseEntity.ok(skillMatrixService.getByCandidate(candidateId));

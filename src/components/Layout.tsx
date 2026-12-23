@@ -204,6 +204,12 @@ const Layout: React.FC = () => {
         localStorage.removeItem('recruitai_rejected_cache_v1');
         localStorage.removeItem('recruitai_pipeline_cache_v1');
         localStorage.removeItem('recruitai_tracker_cache_v1');
+        localStorage.removeItem('recruitai_reports_cache_v1');
+        localStorage.removeItem('recruitai_skills_matrix_cache_v1');
+        localStorage.removeItem('recruitai_shortlist_cache_v1');
+        Object.keys(localStorage).forEach((k) => {
+            if (k.startsWith('recruitai_suggested_cache_v1')) localStorage.removeItem(k);
+        });
         navigate('/login');
     };
 

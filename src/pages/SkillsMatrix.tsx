@@ -5,15 +5,23 @@ import api from '../api';
 import { useSearchHighlight } from '../hooks/useSearchHighlight';
 import { useSearch } from '../contexts/SearchContext';
 
+const SKILLS_MATRIX_CACHE_KEY = 'recruitai_skills_matrix_cache_v1';
+
 const SkillsMatrix: React.FC = () => {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const highlightCandidateId = searchParams.get('highlight');
   void location;
   const { highlightKeyword } = useSearch();
-  const [candidates, setCandidates] = useState<any[]>([]);
-  const [skillMatrices, setSkillMatrices] = useState<{ [key: string]: any }>({});
-  const [isLoading, setIsLoading] = useState(true);
+  const initialCache = React.useMemo(() => {
+    try {
+      const raw = localStorage.getItem(SKILLS_MATRIX_CACHE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  }, []);
+  const [candidates, setCandidates] = useState<any[]>(initialCache?.candidates || []);
+  const [skillMatrices, setSkillMatrices] = useState<{ [key: string]: any }>(initialCache?.skillMatrices || {});
+  const [isLoading, setIsLoading] = useState(!initialCache);
   const [error, setError] = useState<string | null>(null);
 
   // Scroll the matched candidate's row into view + highlight the keyword.
@@ -30,7 +38,10 @@ const SkillsMatrix: React.FC = () => {
   const fetchData = async () => {
     setError(null);
     try {
-      const candidatesRes = await api.get('/candidates?size=100');
+      const [candidatesRes, latestRes] = await Promise.all([
+        api.get('/candidates?size=100'),
+        api.get('/skill-matrix/latest').catch(() => null),
+      ]);
       const rawCandidates = Array.isArray(candidatesRes.data)
         ? candidatesRes.data
         : (candidatesRes.data?.content || []);
@@ -43,22 +54,29 @@ const SkillsMatrix: React.FC = () => {
       );
       setCandidates(candidatesData);
 
-      // Fetch skill matrix for each candidate
-      const matrices: { [key: string]: any } = {};
-      await Promise.all(candidatesData.map(async (c: any) => {
-        try {
-          const res = await api.get(`/skill-matrix/candidate/${c.id}`);
-          if (res.data && res.data.length > 0) {
-            matrices[c.id] = res.data[0]; // Get the latest matrix
+      let matrices: { [key: string]: any } = {};
+      if (latestRes && latestRes.data && typeof latestRes.data === 'object') {
+        matrices = latestRes.data;
+      } else {
+        // Fallback if /skill-matrix/latest isn't deployed yet
+        await Promise.all(candidatesData.map(async (c: any) => {
+          try {
+            const res = await api.get(`/skill-matrix/candidate/${c.id}`);
+            if (res.data && res.data.length > 0) {
+              matrices[c.id] = res.data[0];
+            }
+          } catch (e) {
+            console.error(`Failed to load matrix for ${c.name}`, e);
           }
-        } catch (e) {
-          console.error(`Failed to load matrix for ${c.name}`, e);
-        }
-      }));
+        }));
+      }
       setSkillMatrices(matrices);
+      try {
+        localStorage.setItem(SKILLS_MATRIX_CACHE_KEY, JSON.stringify({ candidates: candidatesData, skillMatrices: matrices }));
+      } catch { /* ignore */ }
     } catch (err) {
       console.error('Error fetching data:', err);
-      setError('Failed to load skills matrix.');
+      if (!initialCache) setError('Failed to load skills matrix.');
     } finally {
       setIsLoading(false);
     }

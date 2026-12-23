@@ -54,9 +54,19 @@ const BarList: React.FC<{ title: string; data: Record<string, number>; color?: s
     );
 };
 
+const REPORTS_CACHE_KEY = 'recruitai_reports_cache_v1';
+
+function readReportsCache(): Overview | null {
+    try {
+        const raw = localStorage.getItem(REPORTS_CACHE_KEY);
+        return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+}
+
 const Reports: React.FC = () => {
-    const [data, setData] = useState<Overview | null>(null);
-    const [loading, setLoading] = useState(true);
+    const initialCache = React.useMemo(() => readReportsCache(), []);
+    const [data, setData] = useState<Overview | null>(initialCache);
+    const [loading, setLoading] = useState(!initialCache);
     const [showApplications, setShowApplications] = useState(false);
     const [applications, setApplications] = useState<any[]>([]);
     const [candidatesMap, setCandidatesMap] = useState<Record<string, {email?: string, phone?: string}>>({});
@@ -66,8 +76,8 @@ const Reports: React.FC = () => {
         setLoadingApps(true);
         try {
             const [appsRes, candRes] = await Promise.all([
-                api.get('/applications?size=100&sort=appliedDate,desc'),
-                api.get('/candidates?size=1000')
+                api.get('/applications?size=100&sortBy=appliedDate&sortDir=desc'),
+                api.get('/candidates?size=200')
             ]);
             setApplications(appsRes.data?.content || []);
             
@@ -90,8 +100,12 @@ const Reports: React.FC = () => {
             try {
                 const res = await api.get('/analytics/overview');
                 setData(res.data);
-            } catch { setData(null); }
-            finally { setLoading(false); }
+                try { localStorage.setItem(REPORTS_CACHE_KEY, JSON.stringify(res.data)); } catch { /* ignore */ }
+            } catch {
+                if (!initialCache) setData(null);
+            } finally {
+                setLoading(false);
+            }
         })();
     }, []);
 
