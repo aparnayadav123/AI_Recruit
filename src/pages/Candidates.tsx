@@ -18,9 +18,6 @@ import {
   Edit2,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
-  PanelLeftClose,
-  PanelLeft,
   CheckCircle2,
   User,
   Calendar,
@@ -68,7 +65,6 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
   const itemsPerPage = 10;
 
   // ============== STATE ==============
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const initialCandidatesCache = React.useMemo<Candidate[]>(() => {
     try {
       const raw = localStorage.getItem('recruitai_candidates_cache_v1');
@@ -79,11 +75,6 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
   const [candidates, setCandidates] = useState<Candidate[]>(initialCandidatesCache);
   const [filteredCandidates, setFilteredCandidates] = useState<Candidate[]>(initialCandidatesCache);
   const [currentPage, setCurrentPage] = useState(1);
-  const [selectedView, setSelectedView] = useState('All Candidates');
-  const [selectedHotlist, setSelectedHotlist] = useState<string | null>(null);
-  const [hotlistSearch, setHotlistSearch] = useState('');
-  const [isCandidateViewExpanded, setIsCandidateViewExpanded] = useState(true);
-  const [isHotlistExpanded, setIsHotlistExpanded] = useState(true);
 
   const [jobs, setJobs] = useState<any[]>(() => {
     try {
@@ -232,20 +223,6 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
   useEffect(() => {
     let filtered = [...candidates];
 
-    if (selectedView === 'My Candidates') {
-      filtered = filtered.filter(c => c.source === 'Manual' || c.source?.includes('Internal'));
-    } else if (selectedView === 'All Website Applicants') {
-      filtered = filtered.filter(c => c.source === 'Website');
-    } else if (selectedView === 'Not In Any Hotlist') {
-      filtered = filtered.filter(c => getCandidateHotlists(c).length === 0);
-    } else if (selectedView === 'Rejected Candidates') {
-      filtered = filtered.filter(c => (c.status || '').toLowerCase() === 'rejected');
-    }
-    if (selectedHotlist) {
-      // A candidate can be in many hotlists (FR-204) — match if the set includes it.
-      filtered = filtered.filter(c => getCandidateHotlists(c).includes(selectedHotlist));
-    }
-
     const rawQ = (localSearch || searchQuery).trim();
     const q = rawQ.toLowerCase();
     if (q) {
@@ -303,7 +280,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
 
     setFilteredCandidates(filtered);
     setCurrentPage(1);
-  }, [searchQuery, localSearch, selectedSkill, selectedJob, candidates, selectedView, selectedHotlist, statusParam]);
+  }, [searchQuery, localSearch, selectedSkill, selectedJob, candidates, statusParam]);
 
   const totalPages = Math.ceil(filteredCandidates.length / itemsPerPage);
   const paginatedCandidates = filteredCandidates.slice(
@@ -335,7 +312,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
   };
 
   const handleExportCSV = () => {
-    const isRejected = selectedView === 'Rejected Candidates' || statusParam?.toLowerCase() === 'rejected';
+    const isRejected = statusParam?.toLowerCase() === 'rejected';
     const headers = isRejected
       ? ['Candidate ID', 'Name', 'Email', 'Phone', 'Role', 'Status', 'Rejection Reason', 'Rejected By Whom', 'Rejected Date', 'Source']
       : ['Candidate ID', 'Name', 'Email', 'Phone', 'Role', 'Status', 'Experience (yrs)', 'Fit Score', 'Skills', 'Source', 'Assigned To', 'Assigned By', 'Rejected By Whom', 'Rejected Date'];
@@ -622,153 +599,16 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
   };
 
   // ============== DERIVED ==============
-  const isRejectedView = selectedView === 'Rejected Candidates' || statusParam?.toLowerCase() === 'rejected';
-  const myCandidatesCount = candidates.filter(c => c.source === 'Manual' || c.source?.includes('Internal')).length;
-  const websiteApplicantsCount = candidates.filter(c => c.source === 'Website').length;
-  const notInHotlistCount = candidates.filter(c => getCandidateHotlists(c).length === 0).length;
-  const rejectedCandidatesCount = candidates.filter(c => (c.status || '').toLowerCase() === 'rejected').length;
-
-  // Count each candidate under EVERY hotlist they belong to (FR-204).
-  const hotlistCounts = candidates.reduce((acc, c) => {
-    getCandidateHotlists(c).forEach(name => { acc[name] = (acc[name] || 0) + 1; });
-    return acc;
-  }, {} as Record<string, number>);
-
-  const hotlistEntries = Object.entries(hotlistCounts)
-    .filter(([name]) => name.toLowerCase().includes(hotlistSearch.toLowerCase()))
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count);
-
-  const views = [
-    { label: 'All Candidates',     key: 'All Candidates',          count: candidates.length },
-    { label: 'My Candidates',      key: 'My Candidates',           count: myCandidatesCount },
-    { label: 'Website Applicants', key: 'All Website Applicants',  count: websiteApplicantsCount },
-    { label: 'Not in any Hotlist', key: 'Not In Any Hotlist',      count: notInHotlistCount },
-    { label: 'Rejected Candidates',key: 'Rejected Candidates',     count: rejectedCandidatesCount },
-  ];
+  const isRejectedView = statusParam?.toLowerCase() === 'rejected';
 
   // ============== RENDER ==============
   return (
     <div className="flex h-[calc(100vh-120px)] gap-4 text-slate-900">
-      {/* Sidebar */}
-      <aside
-        className={`shrink-0 transition-all duration-300 overflow-hidden ${
-          isSidebarOpen ? 'w-64 opacity-100' : 'w-0 opacity-0'
-        }`}
-      >
-        <div className="h-full bg-white rounded-xl border border-slate-300 shadow-sm flex flex-col">
-          <div className="p-4 border-b border-slate-300">
-            <h3 className="text-sm font-black text-gray-900 tracking-tight">Quick View</h3>
-          </div>
-          <div className="flex-1 overflow-y-auto p-2 space-y-4">
-            {/* Views */}
-            <section>
-              <button
-                onClick={() => setIsCandidateViewExpanded(!isCandidateViewExpanded)}
-                className="w-full flex items-center gap-2 px-2 py-1.5 text-[11px] font-black text-gray-700 uppercase tracking-widest hover:bg-slate-50 rounded transition-colors"
-              >
-                <ChevronDown
-                  size={14}
-                  className={`transition-transform duration-200 ${!isCandidateViewExpanded ? '-rotate-90' : ''}`}
-                />
-                <span>Candidate View</span>
-              </button>
-              {isCandidateViewExpanded && (
-                <div className="mt-1 space-y-0.5">
-                  {views.map(item => {
-                    const active = selectedView === item.key && !selectedHotlist;
-                    return (
-                      <button
-                        key={item.key}
-                        onClick={() => { setSelectedView(item.key); setSelectedHotlist(null); }}
-                        className={`w-full flex items-center justify-between px-3 py-2 text-[11px] font-bold rounded-lg transition-colors ${
-                          active
-                            ? 'text-blue-600 bg-blue-50'
-                            : 'text-gray-600 hover:bg-gray-50'
-                        }`}
-                      >
-                        <span>{item.label}</span>
-                        <span className={active ? 'text-blue-500 text-[10px]' : 'bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded text-[9px] font-black'}>
-                          {item.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {/* Hotlists */}
-            <section>
-              <button
-                onClick={() => setIsHotlistExpanded(!isHotlistExpanded)}
-                className="w-full flex items-center gap-2 px-2 py-1.5 text-[11px] font-black text-gray-700 uppercase tracking-widest hover:bg-slate-50 rounded transition-colors"
-              >
-                <ChevronDown
-                  size={14}
-                  className={`transition-transform duration-200 ${!isHotlistExpanded ? '-rotate-90' : ''}`}
-                />
-                <span>Candidate Hotlist</span>
-              </button>
-              {isHotlistExpanded && (
-                <div className="mt-1 space-y-1">
-                  <div className="px-2 mb-2">
-                    <div className="relative">
-                      <span className="pointer-events-none absolute inset-y-0 left-0 w-7 flex items-center justify-center text-gray-500">
-                        <Search size={12} />
-                      </span>
-                      <input
-                        type="text"
-                        placeholder="Search..."
-                        value={hotlistSearch}
-                        onChange={e => setHotlistSearch(e.target.value)}
-                        className="w-full h-7 pl-7 pr-2 bg-gray-50 border border-slate-300 rounded-lg outline-none text-[10px] font-bold focus:border-blue-300 transition-colors"
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-0.5">
-                    {hotlistEntries.map((list, i) => {
-                      const active = selectedHotlist === list.name;
-                      return (
-                        <button
-                          key={i}
-                          onClick={() => { setSelectedHotlist(list.name); setSelectedView(''); }}
-                          className={`w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors ${
-                            active ? 'text-blue-600 bg-blue-50' : 'text-gray-600 hover:bg-gray-50'
-                          }`}
-                        >
-                          <span className="truncate pr-2">{list.name}</span>
-                          <span className={active ? 'text-blue-500' : 'bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded text-[10px] font-black'}>
-                            {list.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                    {hotlistEntries.length === 0 && (
-                      <div className="px-3 py-3 text-center text-gray-600 text-[10px] font-bold border border-dashed border-slate-300 rounded-lg mt-2">
-                        No hotlists found
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </section>
-          </div>
-        </div>
-      </aside>
-
       {/* Main */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 gap-3">
         {/* Header */}
         <header className="flex items-center justify-between gap-3 bg-white rounded-xl border border-slate-300 shadow-sm px-3 py-2.5">
           <div className="flex items-center gap-3">
-            <button
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="p-1.5 bg-slate-50 text-slate-600 rounded-lg hover:bg-slate-100 transition-colors border border-slate-300"
-              title={isSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
-            >
-              {isSidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeft size={16} />}
-            </button>
             <div className="p-2 bg-blue-600 rounded-lg text-white shadow-lg shadow-blue-100/50">
               <Briefcase size={16} />
             </div>
@@ -906,8 +746,6 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
                           setLocalSearch('');
                           setSelectedSkill('All Skills');
                           setSelectedJob('All Jobs');
-                          setSelectedView('All Candidates');
-                          setSelectedHotlist(null);
                         }}
                         className="mt-2 text-[10px] font-black text-blue-600 hover:underline uppercase tracking-widest"
                       >
