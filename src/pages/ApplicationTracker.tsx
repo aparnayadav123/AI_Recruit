@@ -174,49 +174,68 @@ const ApplicationTracker: React.FC = () => {
                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 py-16 text-center text-sm text-slate-400">No applications found.</div>
             ) : (
                 <div className="overflow-x-auto rounded-xl border border-slate-300 bg-white shadow-sm">
-                    <table className="w-full text-sm border-collapse [&_th]:border [&_th]:border-slate-300 [&_td]:border [&_td]:border-slate-300">
+                    <table className="w-full min-w-[1060px] table-fixed text-xs border-collapse [&_th]:border [&_th]:border-slate-200 [&_td]:border [&_td]:border-slate-200">
+                        <colgroup>
+                            <col className="w-[16%]" />
+                            <col className="w-[15%]" />
+                            <col className="w-[10%]" />
+                            <col className="w-[9%]" />
+                            <col className="w-[6%]" />
+                            <col className="w-[9%]" />
+                            <col className="w-[9%]" />
+                            <col className="w-[10%]" />
+                            <col className="w-[8%]" />
+                            <col className="w-[8%]" />
+                        </colgroup>
                         <thead className="bg-slate-100 text-[11px] uppercase tracking-wide text-slate-700 font-bold">
                             <tr>
-                                <th className="px-4 py-3 text-left">Candidate</th>
-                                <th className="px-4 py-3 text-left">Job</th>
-                                <th className="px-4 py-3 text-left">Status</th>
-                                <th className="px-4 py-3 text-left">Stage</th>
-                                <th className="px-4 py-3 text-left">Match</th>
-                                <th className="px-4 py-3 text-left">Source</th>
-                                <th className="px-4 py-3 text-left">Applied</th>
-                                <th className="px-4 py-3 text-left">Rejection Reason</th>
-                                <th className="px-4 py-3 text-left">Rejected By Whom</th>
-                                <th className="px-4 py-3 text-left">Rejected Date</th>
+                                <th className="px-3 py-2.5 text-left whitespace-nowrap">Candidate</th>
+                                <th className="px-3 py-2.5 text-left whitespace-nowrap">Job</th>
+                                <th className="px-3 py-2.5 text-left whitespace-nowrap">Status</th>
+                                <th className="px-3 py-2.5 text-left whitespace-nowrap">Stage</th>
+                                <th className="px-3 py-2.5 text-center whitespace-nowrap">Match</th>
+                                <th className="px-3 py-2.5 text-left whitespace-nowrap">Source</th>
+                                <th className="px-3 py-2.5 text-left whitespace-nowrap">Applied</th>
+                                <th className="px-3 py-2.5 text-left whitespace-nowrap">Rejection Reason</th>
+                                <th className="px-3 py-2.5 text-left whitespace-nowrap">Rejected By</th>
+                                <th className="px-3 py-2.5 text-left whitespace-nowrap">Rejected Date</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            {filtered.map(a => (
-                                <tr key={a.id} className="hover:bg-slate-50">
-                                    <td className="px-4 py-3">
-                                        <button onClick={() => a.candidateId && navigate(`/candidates/${a.candidateId}/history`)}
-                                            className="font-semibold text-slate-800 hover:text-indigo-600">
-                                            {a.candidateName || a.candidateId || '—'}
-                                        </button>
-                                    </td>
-                                    <td className="px-4 py-3 text-slate-600">{a.jobTitle || a.jobId || '—'}</td>
-                                    <td className="px-4 py-3">
-                                        <span className={`rounded-full px-2 py-1 text-[11px] font-bold ${STATUS_STYLES[a.status] || 'bg-slate-100 text-slate-600'}`}>
-                                            {a.status?.replace(/_/g, ' ')}
-                                        </span>
-                                    </td>
-                                    <td className="px-4 py-3 text-slate-600">{a.stage || '—'}</td>
-                                    <td className="px-4 py-3 text-slate-600">{a.matchScore != null ? `${a.matchScore}%` : '—'}</td>
-                                    <td className="px-4 py-3 text-slate-500">{a.source || '—'}</td>
-                                    <td className="px-4 py-3 text-slate-500">{fmtDate(a.appliedDate) || '—'}</td>
-                                    <td className="px-4 py-3 text-slate-500">{a.rejectionReason || '—'}</td>
-                                    <td className="px-4 py-3 text-slate-600 font-medium">
-                                        {a.status === 'REJECTED' ? (a.rejectedBy || 'Hiring Team') : (a.rejectedBy || '—')}
-                                    </td>
-                                    <td className="px-4 py-3 text-slate-500">
-                                        {fmtDate(a.rejectedDate) || (a.status === 'REJECTED' ? fmtDate(a.updatedAt) : '—')}
-                                    </td>
-                                </tr>
-                            ))}
+                        <tbody className="divide-y divide-slate-200">
+                            {filtered.map(a => {
+                                const candidateLabel = a.candidateName || a.candidateId || '—';
+                                const jobLabel = a.jobTitle || a.jobId || '—';
+                                const rejectedByLabel = a.status === 'REJECTED' ? (a.rejectedBy || 'Hiring Team') : (a.rejectedBy || '—');
+                                const rejectedDateLabel = fmtDate(a.rejectedDate) || (a.status === 'REJECTED' ? fmtDate(a.updatedAt) : '—');
+                                return (
+                                    <tr key={a.id} className="hover:bg-slate-50/80 transition-colors">
+                                        <td className="px-3 py-2.5">
+                                            <button
+                                                onClick={() => a.candidateId && navigate(`/candidates/${a.candidateId}/history`)}
+                                                title={candidateLabel}
+                                                className="block w-full truncate text-left font-semibold text-slate-800 hover:text-indigo-600"
+                                            >
+                                                {candidateLabel}
+                                            </button>
+                                        </td>
+                                        <td className="px-3 py-2.5 text-slate-600 truncate" title={jobLabel}>{jobLabel}</td>
+                                        <td className="px-3 py-2.5 whitespace-nowrap">
+                                            <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${STATUS_STYLES[a.status] || 'bg-slate-100 text-slate-600'}`}>
+                                                {a.status?.replace(/_/g, ' ')}
+                                            </span>
+                                        </td>
+                                        <td className="px-3 py-2.5 text-slate-600 truncate" title={a.stage || '—'}>{a.stage || '—'}</td>
+                                        <td className="px-3 py-2.5 text-center font-medium text-slate-700 whitespace-nowrap">
+                                            {a.matchScore != null ? `${a.matchScore}%` : '—'}
+                                        </td>
+                                        <td className="px-3 py-2.5 text-slate-500 truncate" title={a.source || '—'}>{a.source || '—'}</td>
+                                        <td className="px-3 py-2.5 text-slate-500 whitespace-nowrap">{fmtDate(a.appliedDate) || '—'}</td>
+                                        <td className="px-3 py-2.5 text-slate-500 truncate" title={a.rejectionReason || '—'}>{a.rejectionReason || '—'}</td>
+                                        <td className="px-3 py-2.5 text-slate-600 font-medium truncate" title={rejectedByLabel}>{rejectedByLabel}</td>
+                                        <td className="px-3 py-2.5 text-slate-500 whitespace-nowrap">{rejectedDateLabel}</td>
+                                    </tr>
+                                );
+                            })}
                         </tbody>
                     </table>
                 </div>
