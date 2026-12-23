@@ -252,19 +252,7 @@ const Chatbot: React.FC = () => {
 
   // ----- render ------------------------------------------------------------
 
-  if (!open) {
-    return (
-      <button
-        onClick={() => setOpen(true)}
-        title="Recruit AI Assistant"
-        className="fixed bottom-6 right-6 z-[100] flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-3 rounded-full shadow-xl shadow-blue-200 transition-all active:scale-95 group"
-      >
-        <Bot size={20} />
-        <span className="text-[11px] font-black uppercase tracking-widest hidden sm:inline">Ask AI</span>
-        <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-400 rounded-full ring-2 ring-white animate-pulse" />
-      </button>
-    );
-  }
+  if (!open) return null;
 
   return (
     <div className="fixed bottom-6 right-6 z-[100] w-[380px] max-w-[calc(100vw-3rem)] h-[560px] max-h-[calc(100vh-3rem)] bg-white rounded-2xl border border-slate-300 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 duration-200">
