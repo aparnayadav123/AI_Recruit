@@ -16,11 +16,21 @@ interface ResumeUploadProps {
   searchQuery?: string;
 }
 
+interface QueuedResumeItem {
+  id: string;
+  name: string;
+  status: 'processing' | 'completed' | 'error';
+  progress: number;
+  stageLabel?: string;
+  error?: string;
+}
+
 const ResumeUpload: React.FC<ResumeUploadProps> = ({ searchQuery = '' }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [files, setFiles] = useState<{ name: string, status: 'processing' | 'completed' | 'error', progress: number, error?: string }[]>([]);
+  const [files, setFiles] = useState<QueuedResumeItem[]>([]);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const processedFilesRef = React.useRef<WeakSet<File>>(new WeakSet());
   const [sources, setSources] = useState<SourceStatus[]>([
     { name: 'ATS System', connected: true, status: 'connected', icon: FileText, color: 'text-emerald-600 bg-emerald-50' },
     { name: 'Email Inbox', connected: true, status: 'syncing', icon: Mail, color: 'text-blue-600 bg-blue-50' },
@@ -70,14 +80,30 @@ const ResumeUpload: React.FC<ResumeUploadProps> = ({ searchQuery = '' }) => {
     }
     setUploadError(null);
 
-    const newFiles = validFiles.map((file: File) => ({
-      name: file.name,
-      file,
-      status: 'processing' as const,
-      progress: 0
-    }));
+    const unprocessedFiles = validFiles.filter(f => !processedFilesRef.current.has(f));
+    if (unprocessedFiles.length === 0) {
+      // Selected files are already queued/uploading via onChange — don't duplicate on Submit click.
+      return;
+    }
 
-    setFiles(prev => [...prev, ...newFiles]);
+    const newFiles = unprocessedFiles.map((file: File) => {
+      processedFilesRef.current.add(file);
+      return {
+        id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: file.name,
+        file,
+        status: 'processing' as const,
+        progress: 0,
+        stageLabel: 'Uploading...'
+      };
+    });
+
+    setFiles(prev => [...newFiles.map(({ file: _file, ...rest }) => rest), ...prev]);
+
+    // Clear the file input immediately so users can pick another resume without waiting.
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
 
     const userStr = localStorage.getItem('user');
     const userObj = userStr ? JSON.parse(userStr) : null;
@@ -97,38 +123,49 @@ const ResumeUpload: React.FC<ResumeUploadProps> = ({ searchQuery = '' }) => {
         onUploadProgress: (progressEvent) => {
           const percent = Math.round((progressEvent.loaded * 100) / (progressEvent.total || 100));
 
-          // When upload reaches 100%, show "parsing" status
           if (percent >= 100) {
             setFiles(prev => prev.map(f =>
-              f.name === fileObj.name ? { ...f, status: 'processing', progress: 100 } : f
+              f.id === fileObj.id ? { ...f, status: 'processing', progress: 100, stageLabel: 'Saving profile...' } : f
             ));
           } else {
             setFiles(prev => prev.map(f =>
-              f.name === fileObj.name ? { ...f, progress: percent } : f
+              f.id === fileObj.id ? { ...f, progress: percent, stageLabel: `Uploading... ${percent}%` } : f
             ));
           }
         }
       })
         .then(response => {
-          console.log("Upload success:", response.data);
-          const candidateName = response.data.name;
+          const candidateName = response.data?.name;
           setFiles(prev => prev.map(f =>
-            f.name === fileObj.name ? { ...f, name: candidateName || f.name, status: 'completed', progress: 100 } : f
+            f.id === fileObj.id
+              ? {
+                ...f,
+                name: candidateName ? `${candidateName} (${fileObj.name})` : f.name,
+                status: 'completed',
+                progress: 100,
+                stageLabel: 'Uploaded • AI analysis running in background'
+              }
+              : f
           ));
 
-          // Auto-remove completed files after 3 seconds
+          // Invalidate cached candidate/dashboard views so the new candidate appears right away.
+          try {
+            localStorage.removeItem('recruitai_candidates_cache_v1');
+            localStorage.removeItem('recruitai_dashboard_cache_v1');
+            localStorage.removeItem('recruitai_skills_matrix_cache_v1');
+          } catch { /* ignore */ }
+
+          // Auto-remove completed items after 4 seconds
           setTimeout(() => {
-            setFiles(prev => prev.filter(f => f.name !== fileObj.name));
-          }, 3000);
+            setFiles(prev => prev.filter(f => f.id !== fileObj.id));
+          }, 4000);
         })
         .catch(err => {
           console.error("Upload failed:", err);
-          // Handle both object with message property and raw string response
           const errorResponse = err.response?.data;
           const errorMsg = (typeof errorResponse === 'string' ? errorResponse : errorResponse?.message) || err.message || 'Upload failed';
-          console.error("Error details:", errorMsg);
           setFiles(prev => prev.map(f =>
-            f.name === fileObj.name ? { ...f, status: 'error', error: errorMsg } : f
+            f.id === fileObj.id ? { ...f, status: 'error', error: errorMsg } : f
           ));
         });
     });
@@ -248,7 +285,7 @@ const ResumeUpload: React.FC<ResumeUploadProps> = ({ searchQuery = '' }) => {
               <label htmlFor="resume-file-input" className="block text-[11px] font-black uppercase tracking-wider text-slate-700">
                 Resume file(s) <span className="text-rose-500">*</span>
               </label>
-              
+
               <input
                 ref={fileInputRef}
                 type="file"
@@ -257,6 +294,7 @@ const ResumeUpload: React.FC<ResumeUploadProps> = ({ searchQuery = '' }) => {
                 aria-label="Resume file(s)"
                 accept=".pdf,.doc,.docx,.txt"
                 multiple
+                onClick={(e) => { (e.currentTarget as HTMLInputElement).value = ''; }}
                 onChange={handleFileSelect}
                 className="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-[10px] file:font-black file:uppercase file:tracking-wider file:bg-slate-900 file:text-white hover:file:bg-blue-600 file:cursor-pointer bg-white p-2 rounded-lg border border-slate-300"
               />
@@ -275,7 +313,7 @@ const ResumeUpload: React.FC<ResumeUploadProps> = ({ searchQuery = '' }) => {
                   onClick={() => {
                     if (fileInputRef.current?.files && fileInputRef.current.files.length > 0) {
                       processFiles(fileInputRef.current.files);
-                    } else {
+                    } else if (files.length === 0) {
                       processFiles(null);
                     }
                   }}
@@ -317,40 +355,47 @@ const ResumeUpload: React.FC<ResumeUploadProps> = ({ searchQuery = '' }) => {
               ) : filteredFiles.length === 0 && searchQuery ? (
                 <li className="px-8 py-8 text-center text-slate-600 font-bold text-xs uppercase tracking-widest">No matches</li>
               ) : (
-                filteredFiles.map((file, idx) => (
-                  <li key={idx} className="px-5 py-3 flex items-center justify-between group hover:bg-slate-50/50 transition-colors">
-                    <div className="flex items-center gap-4">
-                      <div className="p-2 bg-white rounded-lg border border-slate-300 shadow-sm transition-all">
+                filteredFiles.map((file) => (
+                  <li key={file.id} className="px-5 py-3 flex items-center justify-between group hover:bg-slate-50/50 transition-colors">
+                    <div className="flex items-center gap-4 min-w-0">
+                      <div className="p-2 bg-white rounded-lg border border-slate-300 shadow-sm transition-all shrink-0">
                         <FileText className="w-5 h-5 text-slate-600" />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-[11px] font-black text-slate-900 uppercase truncate leading-none mb-1">{highlightText(file.name)}</p>
                         <div className="flex items-center gap-2 leading-none">
                           {file.status === 'processing' && (
                             <span className="text-[9px] font-black text-blue-600 flex items-center gap-1.5 leading-none">
-                              Analyzing... {file.progress}%
+                              {file.stageLabel || `Uploading... ${file.progress}%`}
                             </span>
                           )}
                           {file.status === 'completed' && (
                             <span className="text-[9px] font-black text-emerald-600 flex items-center gap-1.5 leading-none">
-                              <CheckCircle className="w-2.5 h-2.5" />
-                              Synced
+                              <CheckCircle className="w-2.5 h-2.5 shrink-0" />
+                              {file.stageLabel || 'Uploaded • AI analysis running in background'}
                             </span>
                           )}
                           {file.status === 'error' && (
                             <span className="text-[9px] font-black text-rose-500 flex items-center gap-1.5 leading-none" title={file.error}>
-                              <AlertCircle className="w-2.5 h-2.5" />
+                              <AlertCircle className="w-2.5 h-2.5 shrink-0" />
                               {file.error || 'Error'}
                             </span>
                           )}
                         </div>
                       </div>
                     </div>
-                    <div>
+                    <div className="flex items-center gap-2 shrink-0 ml-3">
                       {file.status === 'completed' ? (
                         <CheckCircle className="w-4 h-4 text-emerald-500" />
                       ) : file.status === 'error' ? (
-                        <X className="w-4 h-4 text-rose-500" />
+                        <button
+                          type="button"
+                          onClick={() => setFiles(prev => prev.filter(f => f.id !== file.id))}
+                          className="text-rose-500 hover:text-rose-700 p-0.5"
+                          title="Dismiss"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
                       ) : (
                         <div className="w-20 h-1 bg-slate-100 rounded-full overflow-hidden">
                           <div
@@ -434,7 +479,7 @@ const ResumeUpload: React.FC<ResumeUploadProps> = ({ searchQuery = '' }) => {
                     )}
                   </div>
                 )
-                  )
+                )
               )}
             </div>
           </div>
@@ -445,4 +490,4 @@ const ResumeUpload: React.FC<ResumeUploadProps> = ({ searchQuery = '' }) => {
   );
 };
 
-export default ResumeUpload;
+export default ResumeUpload;

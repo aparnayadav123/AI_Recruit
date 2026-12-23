@@ -11,6 +11,8 @@ import com.recruitai.agent.ats.service.GeminiAgentService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
@@ -37,6 +39,7 @@ public class ResumeEnrichmentService {
     @Autowired private SkillMatrixService skillMatrixService;
     @Autowired private com.recruitai.agent.parser.ResumeParserAgent parserAgent;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private MongoTemplate mongoTemplate;
 
     @Async
     public void enrich(String candidateId, String tikaText, byte[] resumeBytes, String mimeType) {
@@ -47,7 +50,9 @@ public class ResumeEnrichmentService {
             String aiJobId = null;
             String aiRole = null;
             Integer aiFitScore = null;
-            List<Job> allJobs = jobRepository.findAll();
+            Query jobQuery = new Query();
+            jobQuery.fields().include("title").include("skills").include("experienceLevel");
+            List<Job> allJobs = mongoTemplate.find(jobQuery, Job.class);
             if (!allJobs.isEmpty() && ai != null) {
                 try {
                     List<Map<String, Object>> simplifiedJobs = allJobs.stream().limit(15).map(job -> {

@@ -10,6 +10,8 @@ import org.apache.tika.Tika;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +31,10 @@ import com.recruitai.agent.ats.service.GeminiAgentService;
 public class ResumeService implements org.springframework.beans.factory.InitializingBean {
 
     private static final Logger logger = LoggerFactory.getLogger(ResumeService.class);
+    private static final Tika TIKA = new Tika();
+
+    @Autowired
+    private MongoTemplate mongoTemplate;
 
     @Autowired
     private ResumeRepository resumeRepository;
@@ -109,20 +115,22 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         Candidate candidate = candidateRepository.findById(candidateId)
                 .orElseThrow(() -> new com.recruitai.agent.exception.ResourceNotFoundException("Candidate", candidateId));
 
+        byte[] fileBytes = file.getBytes();
+
         // Store the uploaded file
         Resume resume = new Resume();
         resume.setId("RES-" + UUID.randomUUID().toString().substring(0, 8));
         resume.setFileName(file.getOriginalFilename());
         resume.setContentType(file.getContentType());
         resume.setSize(file.getSize());
-        resume.setData(file.getBytes());
+        resume.setData(fileBytes);
         resume.setSource(source != null ? source : "UPLOAD");
         resumeRepository.save(resume);
 
         // Extract text for parsing + later skill-matrix evidence
         String text = "";
         try {
-            text = new Tika().parseToString(new ByteArrayInputStream(file.getBytes()));
+            text = TIKA.parseToString(new ByteArrayInputStream(fileBytes));
             if (text == null) text = "";
         } catch (Exception e) {
             logger.error("Resume text extraction failed", e);
@@ -169,7 +177,7 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
             candidate.setUploadedBy(assignedBy);
         }
         // Merged skills may change the best-fit job; ensure a real score is set.
-        ensureFitScore(candidate);
+        ensureFitScore(candidate, loadProjectedJobs());
         candidate.setUpdatedAt(LocalDateTime.now());
         candidateRepository.save(candidate);
 
@@ -184,19 +192,20 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
     }
 
     public Candidate uploadAndParseResume(MultipartFile file, String source, String jobId, String assignedBy) throws IOException {
+        byte[] fileBytes = file.getBytes();
 
         Resume resume = new Resume();
         resume.setId("RES-" + UUID.randomUUID().toString().substring(0, 8));
         resume.setFileName(file.getOriginalFilename());
         resume.setContentType(file.getContentType());
         resume.setSize(file.getSize());
-        resume.setData(file.getBytes());
+        resume.setData(fileBytes);
         resume.setSource(source);
         resumeRepository.save(resume);
 
         String text = "";
         try {
-            text = new Tika().parseToString(new ByteArrayInputStream(file.getBytes()));
+            text = TIKA.parseToString(new ByteArrayInputStream(fileBytes));
             if (text == null)
                 text = "";
         } catch (Exception e) {
@@ -230,10 +239,11 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         // company, they can't re-apply for six months. After that window the
         // upload is allowed and updates the existing candidate row (preserving
         // their CANxxx id). Boundary: company-wide, not per-job.
+        java.util.Optional<Candidate> existingByEmail = java.util.Optional.empty();
         if (parsed.getEmail() != null) {
-            java.util.Optional<Candidate> existing = candidateRepository.findByEmail(parsed.getEmail());
-            if (existing.isPresent()) {
-                Candidate prior = existing.get();
+            existingByEmail = candidateRepository.findByEmail(parsed.getEmail());
+            if (existingByEmail.isPresent()) {
+                Candidate prior = existingByEmail.get();
                 LocalDateTime lastApplied = prior.getUpdatedAt() != null
                         ? prior.getUpdatedAt()
                         : prior.getCreatedAt();
@@ -269,10 +279,11 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         tempMatch.setSkills(parsed.getSkills());
         tempMatch.setExperience(parsed.getExperience());
 
-        // Fast deterministic role/job match only — Gemini fit-score runs async.
+        // Single projected fetch of jobs for fast deterministic matching — heavy AI enrichment runs async.
+        List<com.recruitai.agent.entity.Job> projectedJobs = loadProjectedJobs();
         try {
-            if (!jobRepository.findAll().isEmpty()) {
-                performDeterministicMatch(tempMatch);
+            if (!projectedJobs.isEmpty()) {
+                performDeterministicMatch(tempMatch, projectedJobs);
             }
         } catch (Exception e) {
             logger.error("Role matching failure: {}", e.getMessage());
@@ -285,7 +296,7 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         // point it at the new job. Otherwise create fresh.
         String assignedJobId = tempMatch.getJobId();
         Candidate candidate = (parsed.getEmail() != null)
-                ? candidateRepository.findByEmail(parsed.getEmail()).orElse(null)
+                ? existingByEmail.orElse(null)
                 : candidateRepository.findByEmailAndJobId(lookupEmail, assignedJobId).orElse(null);
 
         if (candidate != null) {
@@ -348,22 +359,14 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
 
         // If the strict upload matcher found no job, fall back to the canonical
         // scorer so the candidate still gets a real fit score (not a blank 0).
-        ensureFitScore(candidate);
+        ensureFitScore(candidate, projectedJobs);
 
         candidateRepository.save(candidate);
 
-        // Fast deterministic skill matrix so the candidate row is immediately useful.
+        // Kick off Gemini-backed enrichment + SkillMatrix generation off the request thread
+        // so the upload HTTP response returns within 1-2 seconds.
         try {
-            skillMatrixService.calculateAndSave(candidate, candidate.getJobId());
-        } catch (Exception e) {
-            logger.error("Failed to generate Skill Matrix for {}: {}", candidate.getName(), e.getMessage());
-        }
-
-        // Kick off Gemini-backed enrichment off the request thread. The candidate is
-        // already saved and visible in the UI; this fills in education, summary,
-        // visa fields, an AI-graded fit score, and any extra skills it spots.
-        try {
-            enrichmentService.enrich(candidate.getId(), text, file.getBytes(), file.getContentType());
+            enrichmentService.enrich(candidate.getId(), text, fileBytes, file.getContentType());
         } catch (Exception e) {
             logger.warn("Async enrichment dispatch failed for {}: {}", candidate.getId(), e.getMessage());
         }
@@ -551,14 +554,22 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
      * same scorer the dashboard, pipeline and deep-rematch use — so the candidate
      * gets the best-fit Open/Active job and its real ATS score instead of a blank 0.
      */
-    private void ensureFitScore(com.recruitai.agent.entity.Candidate candidate) {
+    private List<com.recruitai.agent.entity.Job> loadProjectedJobs() {
+        Query q = new Query();
+        q.fields().include("title").include("status").include("skills").include("experienceLevel");
+        return mongoTemplate.find(q, com.recruitai.agent.entity.Job.class);
+    }
+
+    private void ensureFitScore(com.recruitai.agent.entity.Candidate candidate,
+            List<com.recruitai.agent.entity.Job> projectedJobs) {
         Integer fit = candidate.getFitScore();
         boolean unscored = candidate.getJobId() == null || candidate.getJobId().isBlank()
                 || fit == null || fit <= 0;
         if (!unscored) return;
         try {
-            java.util.List<com.recruitai.agent.entity.Job> openJobs =
-                    jobRepository.findByStatusIn(java.util.List.of("Open", "Active"));
+            java.util.List<com.recruitai.agent.entity.Job> openJobs = projectedJobs.stream()
+                    .filter(j -> "Open".equalsIgnoreCase(j.getStatus()) || "Active".equalsIgnoreCase(j.getStatus()))
+                    .collect(java.util.stream.Collectors.toList());
             com.recruitai.agent.entity.Job best = fitScoreService.findBestJobMatch(candidate, openJobs);
             if (best != null) {
                 candidate.setJobId(best.getId());
@@ -577,8 +588,8 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         }
     }
 
-    private void performDeterministicMatch(com.recruitai.agent.entity.Candidate candidate) {
-        List<com.recruitai.agent.entity.Job> allJobs = jobRepository.findAll();
+    private void performDeterministicMatch(com.recruitai.agent.entity.Candidate candidate,
+            List<com.recruitai.agent.entity.Job> allJobs) {
         com.recruitai.agent.entity.Job bestJob = null;
         int bestScore = -1;
 
