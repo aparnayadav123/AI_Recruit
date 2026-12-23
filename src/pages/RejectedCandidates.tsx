@@ -636,9 +636,9 @@ const RejectedCandidates: React.FC = () => {
                     )}
                 </div>
             ) : (
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-sm">
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[980px] table-fixed divide-y divide-slate-200 text-left text-xs">
+                        <table className="w-full min-w-[980px] table-fixed border-collapse text-left text-xs [&_th]:border-b [&_th]:border-r [&_th:last-child]:border-r-0 [&_th]:border-slate-300 [&_td]:border-b [&_td]:border-r [&_td:last-child]:border-r-0 [&_td]:border-slate-200 [&_tbody_tr:last-child_td]:border-b-0">
                             <colgroup>
                                 <col className="w-[24%]" />
                                 <col className="w-[18%]" />
@@ -647,7 +647,7 @@ const RejectedCandidates: React.FC = () => {
                                 <col className="w-[15%]" />
                                 <col className="w-[13%]" />
                             </colgroup>
-                            <thead className="bg-slate-100/90 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                            <thead className="bg-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-700">
                                 <tr>
                                     <th scope="col" className="px-4 py-3 whitespace-nowrap">Candidate Details</th>
                                     <th scope="col" className="px-3.5 py-3 whitespace-nowrap">Applied Job / Role</th>
@@ -657,7 +657,7 @@ const RejectedCandidates: React.FC = () => {
                                     <th scope="col" className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100 bg-white">
+                            <tbody className="bg-white">
                                 {filteredRows.map(r => {
                                     const dt = fmtDateDetails(r.rejectedDate);
                                     const avatarClass = getAvatarColor(r.candidateName);
