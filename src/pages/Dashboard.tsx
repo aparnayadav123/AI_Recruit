@@ -35,68 +35,113 @@ interface DashboardStats {
   roundCounts: Record<string, number>;
 }
 
+const DASHBOARD_CACHE_KEY = 'recruitai_dashboard_cache_v1';
+
+interface DashboardCache {
+  stats: DashboardStats;
+  trends: any[];
+  recentCandidates: any[];
+  jobCount: number;
+  roleDistribution: Array<{ role: string; count: number; color: string }>;
+}
+
+const DEFAULT_STATS: DashboardStats = {
+  total: 0,
+  screening: 0,
+  shortlisted: 0,
+  interviews: 0,
+  offer: 0,
+  hired: 0,
+  rejected: 0,
+  upcomingInterviews: 0,
+  completedInterviews: 0,
+  cancelledInterviews: 0,
+  rescheduledInterviews: 0,
+  roundCounts: {}
+};
+
+function readDashboardCache(): DashboardCache | null {
+  try {
+    const raw = localStorage.getItem(DASHBOARD_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.stats) return parsed;
+  } catch { /* ignore */ }
+  return null;
+}
+
 const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const { highlightKeyword } = useSearch();
-  const [stats, setStats] = useState<DashboardStats>({
-    total: 0,
-    screening: 0,
-    shortlisted: 0,
-    interviews: 0,
-    offer: 0,
-    hired: 0,
-    rejected: 0,
-    upcomingInterviews: 0,
-    completedInterviews: 0,
-    cancelledInterviews: 0,
-    rescheduledInterviews: 0,
-    roundCounts: {}
-  });
-  const [trends, setTrends] = useState<any[]>([]);
-  const [recentCandidates, setRecentCandidates] = useState<any[]>([]);
-  const [jobCount, setJobCount] = useState(0);
+  const initialCache = React.useMemo(() => readDashboardCache(), []);
+  const [stats, setStats] = useState<DashboardStats>(initialCache?.stats || DEFAULT_STATS);
+  const [trends, setTrends] = useState<any[]>(initialCache?.trends || []);
+  const [recentCandidates, setRecentCandidates] = useState<any[]>(initialCache?.recentCandidates || []);
+  const [jobCount, setJobCount] = useState(initialCache?.jobCount ?? 0);
   // Pie-chart slices grouped by role keyword (Developer / Tester / Admin / HR
   // / Cloud / Designer / Manager / Analyst / Data / Intern / Other). Color is
   // fixed per role so the legend and the donut stay in sync.
-  const [roleDistribution, setRoleDistribution] = useState<Array<{ role: string; count: number; color: string }>>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [roleDistribution, setRoleDistribution] = useState<Array<{ role: string; count: number; color: string }>>(
+    initialCache?.roleDistribution || []
+  );
+  const [isLoading, setIsLoading] = useState(!initialCache);
 
   const fetchDashboardData = async () => {
     try {
-      const [candStatsRes, interviewStatsRes, trendsRes, jobsRes, recentCandRes, allCandRes] = await Promise.all([
-        api.get('/candidates/statistics'),
-        api.get('/interviews/statistics').catch(() => ({ data: {} })),
-        // Fetch 14 days so the current ISO week (Mon-Sun) is always fully
-        // covered regardless of which day-of-week "today" happens to be.
-        api.get('/candidates/trends-by-source?days=14'),
-        api.get('/jobs?size=100'),
-        api.get('/candidates?size=5&sort=createdAt,desc'),
-        // Full candidate list, used only to compute interviewRound bucket counts
-        // that mirror the dedicated Interview Pipeline page exactly.
-        api.get('/candidates?size=500')
-      ]);
-
-      // Round buckets — same logic as InterviewPipeline.getCandidatesByRound,
-      // keyed by the shared INTERVIEW_ROUNDS ids (unknown/empty -> first stage).
-      const allCandidates: any[] = Array.isArray(allCandRes.data)
-        ? allCandRes.data
-        : (allCandRes.data?.content || []);
-      // Bucket the active pipeline (status === 'Interview') by roundOf() so every such
-      // candidate lands in exactly one of the six stages — matching the Interview Pipeline
-      // page and keeping the per-stage counts summing to the pipeline total (NFRU05).
+      let rawStats: Record<string, any> = {};
+      let interviewStats: Record<string, number> = {};
+      let trendsByDate: Record<string, any> = {};
+      let jobsData: any[] = [];
+      let recentData: any[] = [];
       const roundCounts: Record<string, number> = {};
       INTERVIEW_ROUNDS.forEach(r => { roundCounts[r.id] = 0; });
-      for (const c of allCandidates) {
-        if (c.status === 'Interview') {
-          roundCounts[roundOf(c.interviewRound)] += 1;
+
+      try {
+        // Fast single-shot endpoint (MongoDB aggregations + field projections).
+        const summaryRes = await api.get('/dashboard/summary');
+        const summary = summaryRes.data || {};
+        rawStats = summary.candidateStats || {};
+        interviewStats = summary.interviewStats || {};
+        trendsByDate = summary.trendsBySource || {};
+        jobsData = Array.isArray(summary.jobs) ? summary.jobs : [];
+        recentData = Array.isArray(summary.recentCandidates) ? summary.recentCandidates : [];
+
+        const rawRounds = (summary.rawRoundCounts || {}) as Record<string, number>;
+        for (const [rawRound, count] of Object.entries(rawRounds)) {
+          roundCounts[roundOf(rawRound)] += Number(count || 0);
         }
+      } catch (summaryErr: any) {
+        if (summaryErr?.response?.status !== 404) {
+          throw summaryErr;
+        }
+        // Fallback if backend hasn't rolled out /dashboard/summary yet.
+        const [candStatsRes, interviewStatsRes, trendsRes, jobsRes, recentCandRes, allCandRes] = await Promise.all([
+          api.get('/candidates/statistics'),
+          api.get('/interviews/statistics').catch(() => ({ data: {} })),
+          api.get('/candidates/trends-by-source?days=14'),
+          api.get('/jobs?size=100'),
+          api.get('/candidates?size=5&sort=createdAt,desc'),
+          api.get('/candidates?size=500')
+        ]);
+
+        const allCandidates: any[] = Array.isArray(allCandRes.data)
+          ? allCandRes.data
+          : (allCandRes.data?.content || []);
+        for (const c of allCandidates) {
+          if (c.status === 'Interview') {
+            roundCounts[roundOf(c.interviewRound)] += 1;
+          }
+        }
+        rawStats = candStatsRes.data || {};
+        interviewStats = interviewStatsRes.data || {};
+        trendsByDate = trendsRes.data || {};
+        jobsData = jobsRes.data?.content || jobsRes.data || [];
+        recentData = Array.isArray(recentCandRes.data) ? recentCandRes.data : (recentCandRes.data?.content || []);
       }
 
-      // 1. Statistics — candidate counts come from /candidates/statistics,
-      //    interview counts come from /interviews/statistics (separate endpoint)
-      const rawStats = candStatsRes.data || {};
-      const interviewStats: Record<string, number> = interviewStatsRes.data || {};
-      setStats({
+      // 1. Statistics — candidate counts come from candidateStats,
+      //    interview counts come from interviewStats
+      const nextStats: DashboardStats = {
         total: (rawStats.total || 0) as number,
         screening: (rawStats.screening || 0) as number,
         shortlisted: (rawStats.shortlisted || 0) as number,
@@ -109,10 +154,10 @@ const Dashboard: React.FC = () => {
         cancelledInterviews:   Number(interviewStats.cancelled   ?? 0),
         rescheduledInterviews: Number(interviewStats.rescheduled ?? 0),
         roundCounts,
-      });
+      };
+      setStats(nextStats);
 
       // 2. Active Jobs
-      const jobsData = jobsRes.data?.content || jobsRes.data || [];
       const activeJobsCount = Array.isArray(jobsData)
         ? jobsData.filter((j: any) => ['open', 'active'].includes(String(j.status || '').toLowerCase())).length
         : 0;
@@ -152,16 +197,6 @@ const Dashboard: React.FC = () => {
       // 2. Trends — render the current ISO week in fixed Mon→Sun order.
       // Future days (e.g. if today is Wed, then Thu-Sun) appear with zero
       // counts. Past dates are looked up by ISO string in the 14-day window.
-      type TrendRow = {
-        total?: number;
-        Browser?: number;
-        'Career Page'?: number;
-        OryFolks?: number;
-        Email?: number;
-        LinkedIn?: number;
-      };
-      const trendsByDate = (trendsRes.data || {}) as Record<string, TrendRow>;
-
       // ISO-week Monday for today (Sunday is day 0 in JS — we want it to be 6).
       const today = new Date();
       const jsDay = today.getDay(); // 0 = Sun … 6 = Sat
@@ -192,8 +227,18 @@ const Dashboard: React.FC = () => {
       setTrends(trendData);
 
       // 3. Recent Candidates
-      const recentData = Array.isArray(recentCandRes.data) ? recentCandRes.data : (recentCandRes.data?.content || []);
       setRecentCandidates(recentData);
+
+      // Cache snapshot for instant display on next open
+      try {
+        localStorage.setItem(DASHBOARD_CACHE_KEY, JSON.stringify({
+          stats: nextStats,
+          trends: trendData,
+          recentCandidates: recentData,
+          jobCount: activeJobsCount,
+          roleDistribution: distribution,
+        }));
+      } catch { /* ignore quota errors */ }
 
     } catch (error) {
       console.error("Dashboard Fetch Error", error);

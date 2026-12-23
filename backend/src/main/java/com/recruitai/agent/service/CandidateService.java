@@ -7,9 +7,15 @@ import com.recruitai.agent.repository.JobApplicationRepository;
 import com.recruitai.agent.repository.SkillMatrixRepository;
 import com.recruitai.agent.repository.ResumeRepository;
 
+import org.bson.Document;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.aggregation.Aggregation;
+import org.springframework.data.mongodb.core.aggregation.AggregationResults;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +60,9 @@ public class CandidateService {
 
     @Autowired
     private SequenceService sequenceService;
+
+    @Autowired
+    private MongoTemplate mongoTemplate;
 
     // Phase 1 lifecycle layer — derives JobApplication history records. Lazy + best-effort so
     // it can never affect candidate creation/assignment if it fails.
@@ -814,7 +823,11 @@ public class CandidateService {
     }
 
     public java.util.Map<String, Long> getCandidateStatistics() {
-        List<Candidate> all = candidateRepository.findAll();
+        Aggregation agg = Aggregation.newAggregation(
+                Aggregation.group("status").count().as("count")
+        );
+        AggregationResults<Document> results = mongoTemplate.aggregate(agg, Candidate.class, Document.class);
+
         long screening = 0;
         long shortlisted = 0;
         long interview = 0;
@@ -822,16 +835,17 @@ public class CandidateService {
         long hired = 0;
         long rejected = 0;
 
-        for (Candidate c : all) {
-            String raw = c.getStatus() == null ? "" : c.getStatus().trim().toLowerCase();
+        for (Document doc : results.getMappedResults()) {
+            String raw = doc.get("_id") == null ? "" : doc.get("_id").toString().trim().toLowerCase();
+            long count = doc.get("count") instanceof Number n ? n.longValue() : 0L;
             switch (raw) {
-                case "shortlisted" -> shortlisted++;
-                case "interview" -> interview++;
-                case "offer" -> offer++;
-                case "hired" -> hired++;
-                case "rejected" -> rejected++;
+                case "shortlisted" -> shortlisted += count;
+                case "interview" -> interview += count;
+                case "offer" -> offer += count;
+                case "hired" -> hired += count;
+                case "rejected" -> rejected += count;
                 // "new", "screening", "withdrawn", null/blank, or legacy unknown values fall into screening
-                default -> screening++;
+                default -> screening += count;
             }
         }
 
@@ -850,13 +864,34 @@ public class CandidateService {
         return stats;
     }
 
+    /**
+     * Counts candidates currently in status='Interview' grouped by interviewRound
+     * via a single MongoDB aggregation (avoids downloading hundreds of candidate records).
+     */
+    public java.util.Map<String, Long> getInterviewRoundCounts() {
+        Aggregation agg = Aggregation.newAggregation(
+                Aggregation.match(Criteria.where("status").is("Interview")),
+                Aggregation.group("interviewRound").count().as("count")
+        );
+        AggregationResults<Document> results = mongoTemplate.aggregate(agg, Candidate.class, Document.class);
+        java.util.Map<String, Long> counts = new java.util.HashMap<>();
+        for (Document doc : results.getMappedResults()) {
+            String round = doc.get("_id") == null ? "" : doc.get("_id").toString();
+            long count = doc.get("count") instanceof Number n ? n.longValue() : 0L;
+            counts.merge(round, count, Long::sum);
+        }
+        return counts;
+    }
+
     public long getCandidatesCountByStatusIn(List<String> statuses) {
         return candidateRepository.countByStatusIn(statuses);
     }
 
     public java.util.Map<String, Long> getDailyCandidateCounts(int days) {
         LocalDateTime startDate = LocalDateTime.now().minusDays(days);
-        List<Candidate> candidates = candidateRepository.findByCreatedAtAfter(startDate);
+        Query query = new Query(Criteria.where("createdAt").gt(startDate));
+        query.fields().include("createdAt");
+        List<Candidate> candidates = mongoTemplate.find(query, Candidate.class);
 
         java.util.Map<String, Long> counts = new java.util.LinkedHashMap<>();
 
@@ -902,7 +937,9 @@ public class CandidateService {
 
     public java.util.Map<String, java.util.Map<String, Long>> getDailyCandidateCountsBySource(int days) {
         LocalDateTime startDate = LocalDateTime.now().minusDays(days);
-        List<Candidate> candidates = candidateRepository.findByCreatedAtAfter(startDate);
+        Query query = new Query(Criteria.where("createdAt").gt(startDate));
+        query.fields().include("createdAt").include("source");
+        List<Candidate> candidates = mongoTemplate.find(query, Candidate.class);
 
         java.util.Map<String, java.util.Map<String, Long>> out = new java.util.LinkedHashMap<>();
         // Initialise each date with zero counts for every source bucket so the

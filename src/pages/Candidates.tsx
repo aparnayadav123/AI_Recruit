@@ -69,8 +69,15 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
 
   // ============== STATE ==============
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [candidates, setCandidates] = useState<Candidate[]>([]);
-  const [filteredCandidates, setFilteredCandidates] = useState<Candidate[]>([]);
+  const initialCandidatesCache = React.useMemo<Candidate[]>(() => {
+    try {
+      const raw = localStorage.getItem('recruitai_candidates_cache_v1');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  }, []);
+  const [candidates, setCandidates] = useState<Candidate[]>(initialCandidatesCache);
+  const [filteredCandidates, setFilteredCandidates] = useState<Candidate[]>(initialCandidatesCache);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedView, setSelectedView] = useState('All Candidates');
   const [selectedHotlist, setSelectedHotlist] = useState<string | null>(null);
@@ -78,7 +85,13 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
   const [isCandidateViewExpanded, setIsCandidateViewExpanded] = useState(true);
   const [isHotlistExpanded, setIsHotlistExpanded] = useState(true);
 
-  const [jobs, setJobs] = useState<any[]>([]);
+  const [jobs, setJobs] = useState<any[]>(() => {
+    try {
+      const raw = localStorage.getItem('recruitai_jobs_cache_v1');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  });
   const [isCandidateModalOpen, setIsCandidateModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('add');
   const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
@@ -165,7 +178,9 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
   const fetchJobs = async () => {
     try {
       const response = await api.get('/jobs?size=100');
-      setJobs(response.data.content || []);
+      const list = response.data.content || [];
+      setJobs(list);
+      try { localStorage.setItem('recruitai_jobs_cache_v1', JSON.stringify(list)); } catch { /* ignore */ }
     } catch (error) {
       console.error('Failed to fetch jobs:', error);
     }
@@ -183,10 +198,9 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
       }));
       setCandidates(data);
       setFilteredCandidates(data);
+      try { localStorage.setItem('recruitai_candidates_cache_v1', JSON.stringify(data)); } catch { /* ignore */ }
     } catch (error) {
       console.error('Failed to fetch candidates:', error);
-      setCandidates([]);
-      setFilteredCandidates([]);
     }
   };
 

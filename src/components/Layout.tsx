@@ -190,13 +190,17 @@ const Layout: React.FC = () => {
 
         fetchNotifications();
         // Poll every 30 seconds
-        const interval = setInterval(fetchNotifications, 10000);
+        const interval = setInterval(fetchNotifications, 30000);
         return () => clearInterval(interval);
     }, []);
 
     const handleLogout = () => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
+        localStorage.removeItem('recruitai_dashboard_cache_v1');
+        localStorage.removeItem('recruitai_candidates_cache_v1');
+        localStorage.removeItem('recruitai_jobs_cache_v1');
+        localStorage.removeItem('recruitai_jobs_list_cache_v1');
         navigate('/login');
     };
 

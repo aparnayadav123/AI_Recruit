@@ -4,13 +4,21 @@ import com.recruitai.agent.entity.Job;
 import com.recruitai.agent.repository.JobRepository;
 import com.recruitai.agent.repository.CandidateRepository;
 
+import org.bson.Document;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.aggregation.Aggregation;
+import org.springframework.data.mongodb.core.aggregation.AggregationResults;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -30,6 +38,9 @@ public class JobService {
 
     @Autowired
     private com.recruitai.agent.repository.NotificationRepository notificationRepository;
+
+    @Autowired
+    private MongoTemplate mongoTemplate;
 
     // ✅ CREATE (COLLECTION WILL BE CREATED HERE)
     public Job createJob(Job job) {
@@ -88,8 +99,27 @@ public class JobService {
 
     public Page<Job> getAllJobs(Pageable pageable) {
         Page<Job> jobs = jobRepository.findAll(pageable);
-        jobs.getContent().forEach(this::applyLiveApplicantCount);
+        applyLiveApplicantCounts(jobs.getContent());
         return jobs;
+    }
+
+    /**
+     * Lightweight projection for dashboard analytics (only id, title, status)
+     * — avoids fetching descriptions/skills or running applicant count queries.
+     */
+    public List<Map<String, Object>> getJobSummaries() {
+        Query query = new Query();
+        query.fields().include("title").include("status");
+        List<Job> jobs = mongoTemplate.find(query, Job.class);
+        List<Map<String, Object>> summaries = new ArrayList<>(jobs.size());
+        for (Job j : jobs) {
+            Map<String, Object> item = new HashMap<>();
+            item.put("id", j.getId());
+            item.put("title", j.getTitle());
+            item.put("status", j.getStatus());
+            summaries.add(item);
+        }
+        return summaries;
     }
 
     // Lifecycle (Phase 2): explicit Close / Reopen / Archive. Closed & Archived are removed
@@ -133,6 +163,40 @@ public class JobService {
     private void applyLiveApplicantCount(Job job) {
         if (job != null && job.getId() != null) {
             job.setApplicants((int) candidateRepository.countByJobId(job.getId()));
+        }
+    }
+
+    /**
+     * Batch-fetch live applicant counts for a page of jobs in a single MongoDB
+     * aggregation instead of executing N sequential count queries.
+     */
+    private void applyLiveApplicantCounts(List<Job> jobs) {
+        if (jobs == null || jobs.isEmpty()) return;
+        List<String> jobIds = jobs.stream()
+                .map(Job::getId)
+                .filter(id -> id != null && !id.isBlank())
+                .toList();
+        if (jobIds.isEmpty()) return;
+
+        Aggregation agg = Aggregation.newAggregation(
+                Aggregation.match(Criteria.where("jobId").in(jobIds)),
+                Aggregation.group("jobId").count().as("count")
+        );
+        AggregationResults<Document> results = mongoTemplate.aggregate(
+                agg, com.recruitai.agent.entity.Candidate.class, Document.class);
+
+        Map<String, Integer> counts = new HashMap<>();
+        for (Document doc : results.getMappedResults()) {
+            Object idObj = doc.get("_id");
+            Object cntObj = doc.get("count");
+            if (idObj != null && cntObj instanceof Number num) {
+                counts.put(idObj.toString(), num.intValue());
+            }
+        }
+        for (Job job : jobs) {
+            if (job != null && job.getId() != null) {
+                job.setApplicants(counts.getOrDefault(job.getId(), 0));
+            }
         }
     }
 

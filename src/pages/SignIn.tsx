@@ -28,6 +28,12 @@ const SignIn: React.FC = () => {
     const [showPassword, setShowPassword] = useState(false);
 
     useEffect(() => {
+        // Warm up the backend while the user is on the sign-in screen so
+        // login and initial dashboard load don't wait on a cold container.
+        api.get('/health').catch(() => {});
+    }, []);
+
+    useEffect(() => {
         if (location.state && (location.state as any).registrationSuccess) {
             setSuccessMessage('Account created successfully. Please sign in.');
             window.history.replaceState({}, document.title);

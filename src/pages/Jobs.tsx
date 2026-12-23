@@ -481,8 +481,15 @@ const Jobs: React.FC<JobsProps> = ({ searchQuery = '' }) => {
   const highlightJobId = searchParams.get('highlight');
   const { highlightKeyword } = useSearch();
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialJobsCache = React.useMemo<Job[]>(() => {
+    try {
+      const raw = localStorage.getItem('recruitai_jobs_list_cache_v1');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  }, []);
+  const [jobs, setJobs] = useState<Job[]>(initialJobsCache);
+  const [loading, setLoading] = useState(initialJobsCache.length === 0);
   const [selectedJobForDetails, setSelectedJobForDetails] = useState<Job | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'Open' | 'Hold' | 'Closed' | 'Cancelled'>('all');
   const [currentSkill, setCurrentSkill] = useState('');
@@ -529,19 +536,15 @@ const Jobs: React.FC<JobsProps> = ({ searchQuery = '' }) => {
 
   const fetchJobs = async () => {
     try {
-      setLoading(true);
+      if (jobs.length === 0) setLoading(true);
       const response = await api.get(API_URL);
-      console.log('Fetched jobs:', response.data);
-      if (response.data.content) {
-        setJobs(response.data.content);
-      } else if (Array.isArray(response.data)) {
-        setJobs(response.data);
-      } else {
-        setJobs([]);
-      }
+      const list = response.data.content
+        ? response.data.content
+        : (Array.isArray(response.data) ? response.data : []);
+      setJobs(list);
+      try { localStorage.setItem('recruitai_jobs_list_cache_v1', JSON.stringify(list)); } catch { /* ignore */ }
     } catch (error) {
       console.error('Error fetching jobs:', error);
-      setJobs([]);
     } finally {
       setLoading(false);
     }
