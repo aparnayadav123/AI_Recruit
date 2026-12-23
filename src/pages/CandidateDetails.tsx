@@ -1033,7 +1033,7 @@ const CandidateDetails: React.FC = () => {
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-3">
                                         <h2 className="text-sm font-black text-slate-800 uppercase tracking-tight">Information Overview</h2>
-                                        <span className="px-2 py-0.5 bg-blue-50 text-blue-600 text-[10px] font-black rounded-full border border-blue-100">17</span>
+                                        <span className="px-2 py-0.5 bg-blue-50 text-blue-600 text-[10px] font-black rounded-full border border-blue-100">12</span>
                                     </div>
                                     <div className="flex items-center gap-2">
                                         {isInlineEditing && (
@@ -1083,66 +1083,6 @@ const CandidateDetails: React.FC = () => {
                                                 ))}
                                                 {(!candidate.skills || candidate.skills.length === 0) && <span className="text-slate-400">—</span>}
                                             </div>
-                                        ) },
-                                    ]} />
-                                </section>
-
-                                {/* Section: Location */}
-                                <section className="bg-white border border-slate-200 rounded-lg px-4 py-3">
-                                    <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-1">Location</h3>
-                                    <DetailTable rows={[
-                                        { label: 'Country', value: isInlineEditing ? editInput('country') : (candidate.country || 'N/A') },
-                                        { label: 'Locality', value: isInlineEditing ? editInput('locality') : (candidate.locality || 'Not specified') },
-                                        { label: 'Postal Code', value: isInlineEditing ? editInput('postalCode') : (candidate.postalCode || 'N/A') },
-                                        { label: 'Language', value: candidate.languageSkills && candidate.languageSkills.length > 0 ? candidate.languageSkills.join(', ') : 'Not specified' },
-                                    ]} />
-                                </section>
-
-                                {/* Section: Visa & Documents */}
-                                <section className="bg-white border border-slate-200 rounded-lg px-4 py-3">
-                                    <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-1">Visa &amp; Documents</h3>
-                                    <DetailTable rows={[
-                                        { label: 'Visa Type', value: isInlineEditing ? editInput('visaType') : (candidate.visaType || 'N/A') },
-                                        { label: 'Japanese Proficiency', value: isInlineEditing ? (
-                                            <select
-                                                name="japaneseLanguageProficiency"
-                                                className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-[12px] font-bold text-slate-800 outline-none focus:border-blue-400 cursor-pointer"
-                                                value={inlineFormData.japaneseLanguageProficiency}
-                                                onChange={e => setInlineFormData({ ...inlineFormData, japaneseLanguageProficiency: e.target.value })}
-                                            >
-                                                <option value="">None / N/A</option>
-                                                <option value="N1">N1 - Proficient</option>
-                                                <option value="N2">N2 - Advanced</option>
-                                                <option value="N3">N3 - Intermediate</option>
-                                                <option value="N4">N4 - Elementary</option>
-                                                <option value="N5">N5 - Basic</option>
-                                                <option value="Native">Native</option>
-                                                <option value="BJT">BJT (Business Japanese)</option>
-                                            </select>
-                                        ) : (candidate.japaneseLanguageProficiency || 'N/A') },
-                                        { label: 'Resume', value: (
-                                            <div className="flex items-center gap-3">
-                                                <button onClick={handleDownloadResume} className="inline-flex items-center gap-1.5 text-blue-600 hover:underline"><FileText size={14} className="text-blue-500" />Download</button>
-                                                <span className="text-slate-300">|</span>
-                                                <label className="inline-flex items-center gap-1.5 text-emerald-600 hover:underline cursor-pointer">
-                                                    {isUploadingSidebar ? <Loader2 size={13} className="animate-spin text-emerald-600" /> : <Upload size={13} className="text-emerald-500" />}
-                                                    <span>{isUploadingSidebar ? 'Uploading…' : 'Replace Resume'}</span>
-                                                    <input
-                                                        type="file"
-                                                        accept=".pdf,.doc,.docx,.txt"
-                                                        className="hidden"
-                                                        disabled={isUploadingSidebar}
-                                                        onChange={(e) => {
-                                                            const f = e.target.files?.[0];
-                                                            if (f) handleFileUpload(f);
-                                                            e.target.value = '';
-                                                        }}
-                                                    />
-                                                </label>
-                                            </div>
-                                        ) },
-                                        { label: 'Formatted CV', value: (
-                                            <button onClick={handleGenerateFormattedCv} className="inline-flex items-center gap-1.5 text-blue-600 hover:underline"><FileUp size={14} className="text-orange-500" />Generate</button>
                                         ) },
                                     ]} />
                                 </section>
