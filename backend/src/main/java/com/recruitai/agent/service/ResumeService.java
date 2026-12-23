@@ -75,6 +75,12 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
     @Autowired
     private com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private CandidateLifecycleService lifecycleService;
+
+    @Autowired(required = false)
+    private com.recruitai.agent.repository.NotificationRepository notificationRepository;
+
     /**
      * PRODUCTION CLEANUP: Automatically delete invalid "NOT_FOUND" records on
      * startup.
@@ -203,27 +209,7 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         resume.setSource(source);
         resumeRepository.save(resume);
 
-        String text = "";
-        String contentType = file.getContentType();
-        String originalFilename = file.getOriginalFilename();
-        boolean isPlainText = (contentType != null && contentType.toLowerCase().startsWith("text/plain"))
-                || (originalFilename != null && originalFilename.toLowerCase().endsWith(".txt"));
-        if (isPlainText) {
-            text = new String(fileBytes, java.nio.charset.StandardCharsets.UTF_8);
-        } else {
-            try {
-                text = TIKA.parseToString(new ByteArrayInputStream(fileBytes));
-                if (text == null)
-                    text = "";
-            } catch (Exception e) {
-                logger.error("Resume text extraction failed", e);
-            }
-        }
-
-        // Clean text if it looks like binary garbage
-        if (text.length() < 10 || isPoisoned(text)) {
-            text = "";
-        }
+        String text = extractResumeText(fileBytes, file.getContentType(), file.getOriginalFilename());
 
         // 1. PARSE (Deterministic only — regex/dictionary, no API calls).
         // The heavier Gemini parse runs asynchronously after the candidate is saved
@@ -716,5 +702,260 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         }
 
         return cs.contains(js) || js.contains(cs);
+    }
+
+    private String extractResumeText(byte[] fileBytes, String contentType, String originalFilename) {
+        if (fileBytes == null || fileBytes.length == 0) {
+            return "";
+        }
+        String text = "";
+        boolean isPlainText = (contentType != null && contentType.toLowerCase().startsWith("text/plain"))
+                || (originalFilename != null && originalFilename.toLowerCase().endsWith(".txt"));
+        if (isPlainText) {
+            text = new String(fileBytes, java.nio.charset.StandardCharsets.UTF_8);
+        } else {
+            try {
+                text = TIKA.parseToString(new ByteArrayInputStream(fileBytes));
+                if (text == null) {
+                    text = "";
+                }
+            } catch (Exception e) {
+                logger.error("Resume text extraction failed", e);
+            }
+        }
+        if (text.length() < 10 || isPoisoned(text)) {
+            return "";
+        }
+        return text;
+    }
+
+    /**
+     * Public careers application ingestion (e.g. oryfolks.com/apply): persists the
+     * applicant's typed fields + optional resume file, links the best matching job,
+     * syncs JobApplication + Notification, and schedules async AI enrichment.
+     */
+    public Candidate submitExternalApplication(
+            String name,
+            String email,
+            String phone,
+            String position,
+            String experienceText,
+            String educationText,
+            String skillsText,
+            String source,
+            MultipartFile resumeFile) throws IOException {
+
+        String cleanName = name != null ? name.trim() : "";
+        String cleanEmail = email != null ? email.trim().toLowerCase() : "";
+        if (cleanName.isEmpty()) {
+            throw new IllegalArgumentException("Full name is required.");
+        }
+        if (cleanEmail.isEmpty() || !cleanEmail.contains("@")) {
+            throw new IllegalArgumentException("Valid email address is required.");
+        }
+
+        String resolvedSource = (source != null && !source.isBlank()) ? source.trim() : "OryFolks";
+
+        java.util.Optional<Candidate> existingByEmail = candidateRepository.findByEmail(cleanEmail);
+        Candidate candidate = null;
+        if (existingByEmail.isPresent()) {
+            Candidate prior = existingByEmail.get();
+            LocalDateTime lastApplied = prior.getUpdatedAt() != null ? prior.getUpdatedAt() : prior.getCreatedAt();
+            if (lastApplied != null) {
+                LocalDateTime reopenAt = lastApplied.plusMonths(6);
+                if (LocalDateTime.now().isBefore(reopenAt)) {
+                    java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy");
+                    throw new IllegalArgumentException(
+                            "You applied on " + lastApplied.toLocalDate().format(fmt)
+                                    + ". Re-applications open on " + reopenAt.toLocalDate().format(fmt) + ".");
+                }
+            }
+            candidate = prior;
+        }
+
+        byte[] fileBytes = null;
+        String fileContentType = null;
+        String resumeText = "";
+        Resume savedResume = null;
+        if (resumeFile != null && !resumeFile.isEmpty()) {
+            fileBytes = resumeFile.getBytes();
+            fileContentType = resumeFile.getContentType();
+            Resume resume = new Resume();
+            resume.setId("RES-" + UUID.randomUUID().toString().substring(0, 8));
+            resume.setFileName(resumeFile.getOriginalFilename());
+            resume.setContentType(fileContentType);
+            resume.setSize(resumeFile.getSize());
+            resume.setData(fileBytes);
+            resume.setSource(resolvedSource);
+            savedResume = resumeRepository.save(resume);
+            resumeText = extractResumeText(fileBytes, fileContentType, resumeFile.getOriginalFilename());
+        }
+
+        ParsedResume parsed = !resumeText.isEmpty() ? deterministicParser.parse(resumeText) : new ParsedResume();
+
+        java.util.List<String> mergedSkills = new java.util.ArrayList<>();
+        if (skillsText != null && !skillsText.isBlank()) {
+            for (String rawSkill : skillsText.split("[,\\n;]+")) {
+                String trimmed = rawSkill.trim();
+                if (!trimmed.isEmpty() && mergedSkills.stream().noneMatch(s -> s.equalsIgnoreCase(trimmed))) {
+                    mergedSkills.add(trimmed);
+                }
+            }
+        }
+        if (parsed.getSkills() != null) {
+            for (String s : parsed.getSkills()) {
+                if (s != null && !s.isBlank() && mergedSkills.stream().noneMatch(x -> x.equalsIgnoreCase(s.trim()))) {
+                    mergedSkills.add(s.trim());
+                }
+            }
+        }
+
+        java.util.List<String> educationList = new java.util.ArrayList<>();
+        if (educationText != null && !educationText.isBlank()) {
+            for (String rawEdu : educationText.split("[\\r\\n]+")) {
+                String trimmed = rawEdu.trim();
+                if (!trimmed.isEmpty()) {
+                    educationList.add(trimmed);
+                }
+            }
+        } else if (parsed.getEducation() != null) {
+            educationList.addAll(parsed.getEducation());
+        }
+
+        Double parsedYears = null;
+        if (experienceText != null && !experienceText.isBlank()) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(experienceText);
+            if (m.find()) {
+                try {
+                    double val = Double.parseDouble(m.group(1));
+                    if (val >= 0 && val <= 60) {
+                        parsedYears = val;
+                    }
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        if (parsedYears == null) {
+            parsedYears = parsed.getExperience() != null ? parsed.getExperience() : 0.0;
+        }
+
+        String normalizedPhone = "Not Found";
+        if (phone != null && !phone.isBlank()) {
+            String digits = phone.replaceAll("[^0-9]", "");
+            if (digits.length() == 10) {
+                normalizedPhone = digits;
+            } else if (digits.length() > 10) {
+                normalizedPhone = digits.substring(digits.length() - 10);
+            } else {
+                normalizedPhone = phone.trim();
+            }
+        } else if (parsed.getPhone() != null && !parsed.getPhone().isBlank()) {
+            normalizedPhone = parsed.getPhone();
+        }
+
+        if (candidate == null) {
+            candidate = new Candidate();
+            candidate.setId("CAN-" + UUID.randomUUID().toString().substring(0, 8));
+            candidate.setCreatedAt(LocalDateTime.now());
+            candidate.setSequenceId(sequenceService.nextConsecutiveSeq());
+        } else {
+            candidate.setInterviewDate(null);
+            candidate.setInterviewTime(null);
+            candidate.setInterviewType(null);
+            candidate.setInterviewNotes(null);
+            candidate.setInterviewMeetingLink(null);
+        }
+
+        candidate.setStatus("New");
+        candidate.setName(cleanName);
+        candidate.setEmail(cleanEmail);
+        candidate.setPhone(normalizedPhone);
+        candidate.setSkills(mergedSkills);
+        candidate.setExperience(parsedYears);
+        candidate.setEducation(educationList);
+        candidate.setSource(resolvedSource);
+        candidate.setUpdatedAt(LocalDateTime.now());
+        if (savedResume != null) {
+            candidate.setResumeId(savedResume.getId());
+        }
+        if (experienceText != null && !experienceText.isBlank()) {
+            candidate.setSummary(experienceText.trim());
+        } else if (parsed.getSummary() != null) {
+            candidate.setSummary(parsed.getSummary());
+        }
+        String linkedinUrl = !resumeText.isEmpty() ? extractLinkedinUrl(resumeText) : null;
+        if (linkedinUrl != null) {
+            candidate.setLinkedinUrl(linkedinUrl);
+        }
+
+        String cleanPosition = position != null ? position.trim() : "";
+        candidate.setRole(!cleanPosition.isEmpty() ? cleanPosition : "General Applicant");
+        candidate.setJobAssignedBy("OryFolks Form");
+
+        List<com.recruitai.agent.entity.Job> projectedJobs = loadProjectedJobs();
+        java.util.List<com.recruitai.agent.entity.Job> openJobs = projectedJobs.stream()
+                .filter(j -> "Open".equalsIgnoreCase(j.getStatus()) || "Active".equalsIgnoreCase(j.getStatus()))
+                .collect(java.util.stream.Collectors.toList());
+
+        com.recruitai.agent.entity.Job matchedJob = null;
+        if (!cleanPosition.isEmpty() && !openJobs.isEmpty()) {
+            matchedJob = openJobs.stream()
+                    .filter(j -> j.getTitle() != null && j.getTitle().equalsIgnoreCase(cleanPosition))
+                    .findFirst()
+                    .orElseGet(() -> openJobs.stream()
+                            .filter(j -> j.getTitle() != null && (j.getTitle().toLowerCase().contains(cleanPosition.toLowerCase())
+                                    || cleanPosition.toLowerCase().contains(j.getTitle().toLowerCase())))
+                            .findFirst()
+                            .orElse(null));
+        }
+        if (matchedJob == null && !openJobs.isEmpty()) {
+            matchedJob = fitScoreService.findBestJobMatch(candidate, openJobs);
+        }
+        if (matchedJob != null) {
+            candidate.setJobId(matchedJob.getId());
+            if (cleanPosition.isEmpty()) {
+                candidate.setRole(matchedJob.getTitle());
+            }
+            int fit = fitScoreService.calculateFitScore(candidate, matchedJob);
+            candidate.setFitScore(fit);
+            candidate.setMatchReason("Applied via " + resolvedSource + " • Matched to " + matchedJob.getTitle());
+            candidate.setShortlisted(fit >= 70);
+        } else {
+            candidate.setFitScore(0);
+            candidate.setMatchReason("Applied via " + resolvedSource);
+            candidate.setShortlisted(false);
+        }
+        candidate.setConfidenceScore(95.0);
+
+        Candidate saved = candidateRepository.save(candidate);
+
+        if (lifecycleService != null) {
+            try {
+                lifecycleService.syncApplication(saved);
+            } catch (Exception e) {
+                logger.warn("syncApplication failed for {}: {}", saved.getId(), e.getMessage());
+            }
+        }
+        if (notificationRepository != null) {
+            try {
+                com.recruitai.agent.entity.Notification n = new com.recruitai.agent.entity.Notification(
+                        "New Application",
+                        saved.getName() + " applied for " + saved.getRole() + " via " + resolvedSource,
+                        com.recruitai.agent.entity.Notification.CATEGORY_CANDIDATE,
+                        saved.getName(),
+                        "INFO");
+                n.setRelatedEntityId(saved.getId());
+                notificationRepository.save(n);
+            } catch (Exception e) {
+                logger.warn("Notification save failed for {}: {}", saved.getId(), e.getMessage());
+            }
+        }
+        if (fileBytes != null) {
+            try {
+                enrichmentService.enrich(saved.getId(), resumeText, fileBytes, fileContentType);
+            } catch (Exception e) {
+                logger.warn("Async enrichment dispatch failed for {}: {}", saved.getId(), e.getMessage());
+            }
+        }
+        return saved;
     }
 }

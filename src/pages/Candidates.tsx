@@ -106,6 +106,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
   }, [searchParams]);
   const [selectedSkill, setSelectedSkill] = useState('All Skills');
   const [selectedJob, setSelectedJob] = useState('All Jobs');
+  const [selectedSource, setSelectedSource] = useState('All Sources');
   // Candidate ids whose skill list is expanded (the "+N" badge was clicked).
   const [expandedSkills, setExpandedSkills] = useState<Set<string>>(new Set());
   const toggleSkills = (id: string) => setExpandedSkills(prev => {
@@ -163,7 +164,22 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
     }
   }, [highlightId, navigate, location.pathname]);
 
-  useEffect(() => { fetchCandidates(); fetchJobs(); }, []);
+  useEffect(() => {
+    fetchCandidates();
+    fetchJobs();
+    const onFocus = () => { fetchCandidates(); };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') fetchCandidates();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    const poll = setInterval(fetchCandidates, 20000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(poll);
+    };
+  }, []);
 
   // ============== DATA ==============
   const fetchJobs = async () => {
@@ -179,7 +195,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
 
   const fetchCandidates = async () => {
     try {
-      const response = await api.get('/candidates?size=100');
+      const response = await api.get('/candidates?size=500');
       const content = Array.isArray(response.data) ? response.data : (response.data?.content || []);
       const data = content.map((c: any) => ({
         ...c,
@@ -270,6 +286,9 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
     if (selectedJob !== 'All Jobs') {
       filtered = filtered.filter(c => c.role === selectedJob);
     }
+    if (selectedSource !== 'All Sources') {
+      filtered = filtered.filter(c => (c.source || 'Direct').toLowerCase() === selectedSource.toLowerCase());
+    }
     // Order by candidate ID (sequenceId) ascending so the list reads CAN001, CAN002,
     // CAN003 … in order. Fit-score tie-break keeps it stable if a sequenceId is missing.
     filtered.sort((a, b) => {
@@ -280,7 +299,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
 
     setFilteredCandidates(filtered);
     setCurrentPage(1);
-  }, [searchQuery, localSearch, selectedSkill, selectedJob, candidates, statusParam]);
+  }, [searchQuery, localSearch, selectedSkill, selectedJob, selectedSource, candidates, statusParam]);
 
   const totalPages = Math.ceil(filteredCandidates.length / itemsPerPage);
   const paginatedCandidates = filteredCandidates.slice(
@@ -715,6 +734,21 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
               >
                 <option>All Jobs</option>
                 {jobs.map(job => <option key={job.id} value={job.title}>{job.title}</option>)}
+              </select>
+            </div>
+            <div className="relative">
+              <span className="pointer-events-none absolute inset-y-0 left-0 w-9 flex items-center justify-center text-gray-500">
+                <Filter size={14} />
+              </span>
+              <select
+                value={selectedSource}
+                onChange={e => setSelectedSource(e.target.value)}
+                className="h-9 pl-9 pr-8 bg-white border border-slate-300 rounded-lg outline-none text-[11px] font-bold text-gray-600 appearance-none min-w-[140px] cursor-pointer hover:border-indigo-100 transition-all shadow-sm"
+              >
+                <option>All Sources</option>
+                {Array.from(new Set(['OryFolks', ...candidates.map(c => c.source || 'Direct')])).map(src => (
+                  <option key={src} value={src}>{src}</option>
+                ))}
               </select>
             </div>
           </div>
