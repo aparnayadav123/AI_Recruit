@@ -194,10 +194,10 @@ public class SequenceService {
      */
     public synchronized long nextConsecutiveSeq() {
         java.util.Set<Long> used = new java.util.HashSet<>();
-        Query q = new Query(Criteria.where("sequenceId").ne(null));
-        q.fields().include("sequenceId").exclude("_id");
+        Query q = new Query(Criteria.where("sequence_id").ne(null));
+        q.fields().include("sequence_id").exclude("_id");
         for (Document doc : mongoTemplate.find(q, Document.class, "candidates")) {
-            Object val = doc.get("sequenceId");
+            Object val = doc.get("sequence_id");
             if (val instanceof Number) {
                 used.add(((Number) val).longValue());
             }
