@@ -412,13 +412,14 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
 
   const handleDeleteCandidate = async (id: string, name: string) => {
     // Show deletion request modal with reason input for all roles
+    setSubmittingDeletion(false);
     setDeletionTarget({ id, name });
     setDeletionReason('');
     setDeletionReasonError('');
   };
 
   const submitDeletionRequest = async () => {
-    if (!deletionTarget) return;
+    if (!deletionTarget || submittingDeletion) return;
     const trimmed = deletionReason.trim();
     if (!trimmed || trimmed.length < 5) {
       setDeletionReasonError('Please provide a reason of at least 5 characters.');
@@ -428,19 +429,32 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
       setDeletionReasonError('Reason must not exceed 500 characters.');
       return;
     }
+    const targetName = deletionTarget.name;
     setDeletionReasonError('');
     setSubmittingDeletion(true);
     try {
-      await api.post('/deletion-requests', {
-        candidateId: deletionTarget.id,
-        reason: trimmed,
-      });
-      alert(`Deletion request submitted for ${deletionTarget.name}.`);
+      await api.post(
+        '/deletion-requests',
+        {
+          candidateId: deletionTarget.id,
+          reason: trimmed,
+        },
+        { timeout: 20000 }
+      );
       setDeletionTarget(null);
       setDeletionReason('');
       setDeletionReasonError('');
+      setSuccessPopup({
+        title: 'Deletion Request Submitted',
+        message: `Deletion request submitted for ${targetName}.`,
+        subtext: 'Sent to a Manager for approval',
+      });
     } catch (error: any) {
-      const msg = error?.response?.data?.message || 'Unknown error';
+      const msg =
+        error?.response?.data?.message ||
+        (error?.code === 'ECONNABORTED'
+          ? 'Request timed out. Please try again.'
+          : error?.message || 'Failed to submit deletion request.');
       setDeletionReasonError(msg);
     } finally {
       setSubmittingDeletion(false);
@@ -1319,11 +1333,13 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
             </label>
             <div className="flex justify-end gap-2 mt-5">
               <button
+                type="button"
                 onClick={() => { setDeletionTarget(null); setDeletionReason(''); setDeletionReasonError(''); }}
                 disabled={submittingDeletion}
                 className="px-4 py-2 text-[11px] font-black uppercase tracking-widest text-slate-600 hover:bg-slate-100 rounded-lg"
               >Cancel</button>
               <button
+                type="button"
                 onClick={submitDeletionRequest}
                 disabled={submittingDeletion}
                 className="px-4 py-2 text-[11px] font-black uppercase tracking-widest text-white bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 rounded-lg"
