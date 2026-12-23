@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
-import { X, Calendar, Clock, Video, Phone, MapPin, Volume2, VolumeX } from 'lucide-react';
+import { X, Calendar, Clock, Video, Phone, MapPin } from 'lucide-react';
 
 interface Interview {
     id: string;
@@ -17,16 +17,7 @@ interface Interview {
 const InterviewAlert: React.FC = () => {
     const navigate = useNavigate();
     const [upcomingInterview, setUpcomingInterview] = useState<Interview | null>(null);
-    const [soundEnabled, setSoundEnabled] = useState(true);
     const alertedInterviews = useRef<Set<string>>(new Set());
-    const audioRef = useRef<HTMLAudioElement | null>(null);
-
-    useEffect(() => {
-        // Initialize audio with local base64 to avoid network blocks
-        // Short "ding" sound
-        const audioSrc = "data:audio/mp3;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4LjI5LjEwMAAAAAAAAAAAAAAA//oeAAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAAAEAAABIwAXFxcXFxcXFxcXFxcXFxcXIyMjIyMjIyMjIyMjIyMjIyMjREREREQUFBRERERERERE//oeAAABpAAAAAAAAAAAAAAAGAAAAAAA/iAAADJMAAAAAAAAAAAAAAA//uUZAAP8AAANAAAAAABAAAgAAAKqqqaq//uUACA/wAAANIAAAAAEAACAAAAqqqpqr/+5RAID/AAADSAAAAAAQAAIAAACqqqmkv/7lEAgP8AAANIAAAAAEAACAAAAqqqppL/+5RAID/AAADSAAAAAAQAAIAAACqqqmkv/7lEAgP8AAANIAAAAAEAACAAAAqqqpp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp//7lEAgP8AAANIAAAAAEAACAAAAqqqp";
-        audioRef.current = new Audio(audioSrc);
-    }, []);
 
     useEffect(() => {
         const checkInterviews = async () => {
@@ -51,14 +42,6 @@ const InterviewAlert: React.FC = () => {
                     setUpcomingInterview(imminent);
                     alertedInterviews.current.add(imminent.id);
 
-                    // Play sound if enabled
-                    if (soundEnabled && audioRef.current) {
-                        try {
-                            audioRef.current.play().catch(e => console.error("Audio play failed (user interaction needed first?)", e));
-                        } catch (err) {
-                            console.error("Audio error", err);
-                        }
-                    }
                     // Always try to vibrate
                     if (navigator.vibrate) {
                         navigator.vibrate([200, 100, 200]);
@@ -85,13 +68,6 @@ const InterviewAlert: React.FC = () => {
         <div className="fixed bottom-6 right-6 z-50 animate-in slide-in-from-bottom-5 fade-in duration-300">
             <div className="bg-white border-l-4 border-indigo-600 border-2 border-blue-200 rounded-lg shadow-2xl p-4 w-96 flex flex-col gap-3 relative">
                 <div className="absolute top-2 right-2 flex items-center gap-1">
-                    <button
-                        onClick={() => setSoundEnabled(!soundEnabled)}
-                        className="text-gray-600 hover:text-indigo-600 p-1"
-                        title={soundEnabled ? "Mute Sound" : "Enable Sound"}
-                    >
-                        {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-                    </button>
                     <button
                         onClick={() => setUpcomingInterview(null)}
                         className="text-gray-600 hover:text-gray-600 p-1"

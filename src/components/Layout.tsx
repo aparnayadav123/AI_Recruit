@@ -50,16 +50,10 @@ const Layout: React.FC = () => {
     const [user, setUser] = useState<any>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isUploading, setIsUploading] = useState(false);
-    const audioRef = useRef<HTMLAudioElement | null>(null);
     const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
     const [isDocsOpen, setIsDocsOpen] = useState(false);
     const [isFaqOpen, setIsFaqOpen] = useState(false);
     const [pendingDeletionCount, setPendingDeletionCount] = useState(0);
-
-    useEffect(() => {
-        // Initialize notification sound
-        audioRef.current = new Audio("https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3");
-    }, []);
 
     // EXC-006 / NFRS01 — track real user activity so the session can idle-expire.
     // The api interceptor blocks requests once idle exceeds the configured timeout
@@ -185,20 +179,6 @@ const Layout: React.FC = () => {
                     if (newest.id !== lastNotifId.current) {
                         lastNotifId.current = newest.id;
                         setRecentToast({ message: newest.message, type: newest.type || 'INFO' });
-
-                        // Play sound (Loop for 5 seconds as requested)
-                        if (audioRef.current) {
-                            audioRef.current.currentTime = 0;
-                            audioRef.current.loop = true;
-                            audioRef.current.play().catch(e => console.log("Audio play deferred until user interaction."));
-
-                            setTimeout(() => {
-                                if (audioRef.current) {
-                                    audioRef.current.pause();
-                                    audioRef.current.loop = false;
-                                }
-                            }, 5000);
-                        }
 
                         setTimeout(() => setRecentToast(null), 5000);
                     }
