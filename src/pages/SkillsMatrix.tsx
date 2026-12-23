@@ -105,20 +105,25 @@ const SkillsMatrix: React.FC = () => {
         </div>
       </div>
 
-      <div className="bg-white border-2 border-slate-300 rounded-xl shadow-md overflow-hidden">
+      <div className="bg-white border border-slate-300 rounded-xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto scrollbar-thin scrollbar-thumb-slate-200">
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-slate-100 border-b-2 border-slate-300">
-              <tr>
-                <th className="px-4 py-3 text-[9px] font-black text-slate-600 uppercase tracking-widest border-r border-slate-300 w-1/4">Candidate</th>
-                <th className="px-4 py-3 text-[9px] font-black text-slate-600 uppercase tracking-widest border-r border-slate-300">Extracted Proficiency Matrix</th>
-                <th className="px-4 py-3 text-[9px] font-black text-slate-600 uppercase tracking-widest w-56">Core Strength</th>
+          <table className="w-full min-w-[760px] table-fixed text-left border-collapse">
+            <colgroup>
+              <col className="w-[22%]" />
+              <col className="w-[60%]" />
+              <col className="w-[18%]" />
+            </colgroup>
+            <thead className="bg-slate-100 border-b border-slate-300">
+              <tr className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                <th className="px-4 py-3 border-r border-slate-300 whitespace-nowrap">Candidate</th>
+                <th className="px-4 py-3 border-r border-slate-300 whitespace-nowrap">Extracted Proficiency Matrix</th>
+                <th className="px-4 py-3 whitespace-nowrap">Core Strength</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="bg-white">
               {isLoading && candidates.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="px-6 py-12 text-center text-gray-600 text-[10px] font-black uppercase tracking-widest">Detecting skills...</td>
+                  <td colSpan={3} className="px-6 py-12 text-center text-gray-600 text-xs font-semibold uppercase tracking-wider">Detecting skills...</td>
                 </tr>
               ) : !isLoading && error && candidates.length === 0 ? (
                 <tr>
@@ -133,44 +138,44 @@ const SkillsMatrix: React.FC = () => {
                   const topMetric = metrics.length > 0 ? metrics[0] : null;
 
                   return (
-                    <tr key={candidate.id} id={`skills-row-${candidate.id}`} className={`hover:bg-slate-50 transition-colors border-b border-slate-300 last:border-b-0 ${highlightCandidateId === candidate.id ? 'bg-blue-50 ring-2 ring-blue-500/40 ring-inset' : ''}`}>
-                      <td className="px-4 py-3.5 border-r border-slate-300 align-top">
-                        <div className="font-black text-slate-900 text-[11px] uppercase truncate">{candidate.name}</div>
-                        <div className="text-[9px] font-bold text-blue-500 uppercase tracking-wide mt-0.5">{candidate.role || 'Candidate'}</div>
+                    <tr key={candidate.id} id={`skills-row-${candidate.id}`} className={`hover:bg-slate-50/80 transition-colors border-b border-slate-200 last:border-b-0 ${highlightCandidateId === candidate.id ? 'bg-blue-50 ring-2 ring-blue-500/40 ring-inset' : ''}`}>
+                      <td className="px-4 py-3 border-r border-slate-200 align-middle">
+                        <div className="font-semibold text-slate-900 text-[13px] truncate" title={candidate.name}>{candidate.name}</div>
+                        <div className="text-[11px] font-semibold text-blue-600 truncate mt-0.5" title={candidate.role || 'Candidate'}>{candidate.role || 'Candidate'}</div>
                       </td>
-                      <td className="px-4 py-3.5 border-r border-slate-300 align-top">
+                      <td className="px-4 py-3 border-r border-slate-200 align-middle">
                         <div className="flex flex-wrap gap-1.5">
                           {metrics.length > 0 ? (
                             metrics.slice(0, 8).map((m: any, idx: number) => (
                               <div
                                 key={idx}
-                                className={`px-1.5 py-0.5 rounded border text-[10px] font-black uppercase flex items-center gap-1 transition-all
+                                className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap
                                   ${m.percentage >= 80 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                                     m.percentage >= 50 ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                                    'bg-slate-50 text-slate-600 border-slate-300'
+                                    'bg-slate-50 text-slate-700 border-slate-300'
                                   }`}
                               >
                                 <span>{m.skill}</span>
-                                <span className="opacity-50">{m.percentage}%</span>
+                                <span className="font-bold opacity-80">{m.percentage}%</span>
                               </div>
                             ))
                           ) : (
-                            <span className="text-slate-400 italic text-[9px] font-bold">Analysis pending...</span>
+                            <span className="text-slate-400 italic text-xs font-medium">Analysis pending...</span>
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-3.5 align-top">
-                        <div className="flex items-center gap-3">
+                      <td className="px-4 py-3 align-middle">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           {topMetric ? (
                             <>
-                              <div className="text-lg font-black text-slate-900 leading-none">{topMetric.percentage}%</div>
-                              <div>
-                                <div className="text-[10px] text-slate-600 uppercase font-black tracking-widest leading-none mb-1">Top Skill</div>
-                                <div className="font-black text-slate-700 text-[9px] uppercase leading-none">{topMetric.skill}</div>
+                              <div className="text-base font-bold text-slate-900 tabular-nums leading-none shrink-0">{topMetric.percentage}%</div>
+                              <div className="min-w-0">
+                                <div className="text-[10px] text-slate-500 uppercase font-semibold tracking-wider leading-none mb-1">Top Skill</div>
+                                <div className="font-bold text-slate-800 text-xs truncate leading-none" title={topMetric.skill}>{topMetric.skill}</div>
                               </div>
                             </>
                           ) : (
-                            <span className="text-slate-400 text-[9px] font-black uppercase">N/A</span>
+                            <span className="text-slate-400 text-xs font-semibold uppercase">N/A</span>
                           )}
                         </div>
                       </td>
