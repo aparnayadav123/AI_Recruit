@@ -49,20 +49,33 @@ const SignIn: React.FC = () => {
         }
     }, [location.search]);
 
+    const saveSessionUserSafely = (userData: any) => {
+        try {
+            localStorage.setItem('user', JSON.stringify(userData));
+        } catch {
+            try {
+                const { profilePicture: _omit, ...slim } = userData || {};
+                localStorage.setItem('user', JSON.stringify(slim));
+            } catch { /* ignore storage quota errors */ }
+        }
+    };
+
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
         setError('');
         setIsLoading(true);
         try {
-            const response = await api.post('/auth/login', { email, password });
+            const response = await api.post('/auth/login', { email, password }, { timeout: 25000 });
             if (response.data && response.data.token) {
                 localStorage.setItem('token', response.data.token);
-                localStorage.setItem('user', JSON.stringify(response.data));
+                saveSessionUserSafely(response.data);
                 markActivity(); // fresh idle baseline so a stale timestamp can't insta-expire
                 navigate('/dashboard');
             }
         } catch (err: any) {
-            if (err.response && err.response.data) {
+            if (err?.code === 'ECONNABORTED') {
+                setError('Sign-in timed out while connecting to the server. Please try again.');
+            } else if (err.response && err.response.data) {
                 setError(err.response.data.message || err.response.data);
             } else {
                 setError('Invalid credentials or server error.');
@@ -76,10 +89,10 @@ const SignIn: React.FC = () => {
         setIsLoading(true);
         setError('');
         try {
-            const response = await api.post('/auth/social-login', { email, name, provider });
+            const response = await api.post('/auth/social-login', { email, name, provider }, { timeout: 25000 });
             if (response.data && response.data.token) {
                 localStorage.setItem('token', response.data.token);
-                localStorage.setItem('user', JSON.stringify(response.data));
+                saveSessionUserSafely(response.data);
                 markActivity(); // fresh idle baseline so a stale timestamp can't insta-expire
                 navigate('/dashboard');
             }

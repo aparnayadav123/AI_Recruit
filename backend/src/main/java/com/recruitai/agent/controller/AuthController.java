@@ -27,14 +27,26 @@ public class AuthController {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
+
+    private User findUserLight(String field, String value) {
+        if (value == null) return null;
+        org.springframework.data.mongodb.core.query.Query q =
+                new org.springframework.data.mongodb.core.query.Query(
+                        org.springframework.data.mongodb.core.query.Criteria.where(field).is(value));
+        q.fields().exclude("profilePicture");
+        return mongoTemplate.findOne(q, User.class);
+    }
+
     @PostMapping("/social-login")
     public ResponseEntity<?> socialLogin(@RequestBody AuthRequest request) {
         String email = request.getEmail();
-        Optional<User> existingUser = userRepository.findByEmail(email);
+        User existing = findUserLight("email", email);
         User user;
 
-        if (existingUser.isPresent()) {
-            user = existingUser.get();
+        if (existing != null) {
+            user = existing;
         } else {
             user = new User(email, null, request.getName(), "USER", "ACTIVE");
             userRepository.save(user);
@@ -42,7 +54,7 @@ public class AuthController {
 
         String token = jwtUtils.generateToken(user.getEmail(), user.getRole());
         return ResponseEntity.ok(
-                new AuthResponse(token, user.getRole(), user.getEmail(), user.getName(), user.getProfilePicture()));
+                new AuthResponse(token, user.getRole(), user.getEmail(), user.getName(), null));
     }
 
     private static final java.util.regex.Pattern EMAIL_PATTERN =
@@ -61,7 +73,7 @@ public class AuthController {
             return ResponseEntity.badRequest().body(java.util.Map.of("message", validationError));
         }
 
-        if (userRepository.findByEmail(request.getEmail().trim().toLowerCase()).isPresent()) {
+        if (findUserLight("email", request.getEmail().trim().toLowerCase()) != null) {
             return ResponseEntity.status(org.springframework.http.HttpStatus.CONFLICT)
                     .body(java.util.Map.of("message", "An account with that email already exists. Please sign in."));
         }
@@ -123,12 +135,11 @@ public class AuthController {
                 return demoLogin("manager", "manager@recruitai.com", "MANAGER", "Manager Demo", "manager1234");
             }
 
-            Optional<User> userOpt = userRepository.findByEmail(email);
-            if (userOpt.isPresent()) {
-                User user = userOpt.get();
+            User user = findUserLight("email", email);
+            if (user != null) {
                 if (user.getPassword() != null && passwordEncoder.matches(request.getPassword(), user.getPassword())) {
                     String token = jwtUtils.generateToken(user.getEmail(), user.getRole());
-                    return ResponseEntity.ok(new AuthResponse(token, user.getRole(), user.getEmail(), user.getName(), user.getProfilePicture()));
+                    return ResponseEntity.ok(new AuthResponse(token, user.getRole(), user.getEmail(), user.getName(), null));
                 }
             }
             return ResponseEntity.status(401)
@@ -150,22 +161,53 @@ public class AuthController {
      */
     private ResponseEntity<?> demoLogin(String demoId, String canonicalEmail, String role,
             String fallbackName, String rawPassword) {
-        User u = userRepository.findByDemoId(demoId)
-                .or(() -> userRepository.findByEmail(canonicalEmail))
-                .orElseGet(User::new);
+        User u = findUserLight("demoId", demoId);
+        if (u == null) {
+            u = findUserLight("email", canonicalEmail);
+        }
 
-        u.setDemoId(demoId);
-        u.setEmail(canonicalEmail);   // self-heal: the demo credential is always this email
-        u.setRole(role);
-        if (u.getName() == null || u.getName().isBlank()) {
+        if (u == null) {
+            u = new User();
+            u.setDemoId(demoId);
+            u.setEmail(canonicalEmail);
+            u.setRole(role);
             u.setName(fallbackName);
-        }
-        if (u.getPassword() == null || u.getPassword().isBlank()) {
             u.setPassword(passwordEncoder.encode(rawPassword));
+            userRepository.save(u);
+        } else {
+            org.springframework.data.mongodb.core.query.Update update = new org.springframework.data.mongodb.core.query.Update();
+            boolean dirty = false;
+            if (!demoId.equals(u.getDemoId())) {
+                update.set("demoId", demoId);
+                dirty = true;
+            }
+            if (!canonicalEmail.equals(u.getEmail())) {
+                update.set("email", canonicalEmail);
+                dirty = true;
+            }
+            if (!role.equals(u.getRole())) {
+                update.set("role", role);
+                dirty = true;
+            }
+            if (u.getName() == null || u.getName().isBlank()) {
+                u.setName(fallbackName);
+                update.set("name", fallbackName);
+                dirty = true;
+            }
+            if (u.getPassword() == null || u.getPassword().isBlank()) {
+                update.set("password", passwordEncoder.encode(rawPassword));
+                dirty = true;
+            }
+            if (dirty && u.getId() != null) {
+                mongoTemplate.updateFirst(
+                        org.springframework.data.mongodb.core.query.Query.query(
+                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(u.getId())),
+                        update,
+                        User.class);
+            }
         }
-        userRepository.save(u);
 
         String token = jwtUtils.generateToken(canonicalEmail, role);
-        return ResponseEntity.ok(new AuthResponse(token, role, canonicalEmail, u.getName(), u.getProfilePicture()));
+        return ResponseEntity.ok(new AuthResponse(token, role, canonicalEmail, u.getName(), null));
     }
 }
