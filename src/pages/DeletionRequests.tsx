@@ -30,11 +30,14 @@ const statusPill = (status: string) => {
   }
 };
 
-const formatTime = (iso?: string) => {
-  if (!iso) return '—';
+const formatDateParts = (iso?: string) => {
+  if (!iso) return { date: '—', time: '' };
   const d = new Date(iso);
-  if (isNaN(d.getTime())) return '—';
-  return d.toLocaleString();
+  if (isNaN(d.getTime())) return { date: '—', time: '' };
+  return {
+    date: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+    time: d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+  };
 };
 
 const DeletionRequests: React.FC = () => {
@@ -131,27 +134,27 @@ const DeletionRequests: React.FC = () => {
   }, [requests, filter]);
 
   return (
-    <div className="p-6 max-w-6xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
+    <div className="p-5 max-w-7xl mx-auto">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div>
-          <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2">
-            <Trash2 size={22} className="text-rose-600" />
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Trash2 size={20} className="text-rose-600" />
             Deletion Requests
           </h1>
-          <p className="text-[12px] text-slate-600 font-medium mt-1">
+          <p className="text-xs text-slate-500 mt-0.5">
             HR submits a request with a reason. You approve to delete the candidate, or reject to keep them.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() => setFilter('PENDING')}
-            className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-widest border ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
               filter === 'PENDING' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
             }`}
           >Pending ({pendingCount})</button>
           <button
             onClick={() => setFilter('ALL')}
-            className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-widest border ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
               filter === 'ALL' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
             }`}
           >All</button>
@@ -161,94 +164,121 @@ const DeletionRequests: React.FC = () => {
       {loading ? (
         <div className="text-center py-12 text-slate-500 text-sm">Loading…</div>
       ) : displayRequests.length === 0 ? (
-        <div className="border-2 border-dashed border-slate-200 rounded-2xl py-16 text-center text-slate-500">
-          <AlertCircle size={32} className="mx-auto mb-2 text-slate-400" />
-          <p className="text-sm font-bold">
+        <div className="border-2 border-dashed border-slate-200 rounded-xl py-14 text-center text-slate-500">
+          <AlertCircle size={30} className="mx-auto mb-2 text-slate-400" />
+          <p className="text-sm font-semibold">
             {filter === 'PENDING' ? 'No pending deletion requests.' : 'No deletion requests yet.'}
           </p>
           <button
             type="button"
             id="create-sample-request-btn"
             onClick={createSampleRequest}
-            className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg text-[10px] font-black uppercase tracking-widest hover:bg-blue-700 transition shadow-sm"
+            className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition shadow-sm"
           >
             + Create Sample Deletion Request (For QA Testing)
           </button>
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <table className="w-full">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+          <table className="w-full min-w-[920px] table-fixed border-collapse text-left">
+            <colgroup>
+              <col className="w-[20%]" />
+              <col className="w-[17%]" />
+              <col className="w-[22%]" />
+              <col className="w-[15%]" />
+              <col className="w-[9%]" />
+              <col className="w-[17%]" />
+            </colgroup>
             <thead className="bg-slate-50 border-b border-slate-200">
-              <tr className="text-left text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                <th className="px-4 py-3">Candidate</th>
-                <th className="px-4 py-3">Requested By</th>
-                <th className="px-4 py-3">Reason</th>
-                <th className="px-4 py-3">Submitted</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
+              <tr className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                <th className="px-4 py-2.5 whitespace-nowrap">Candidate</th>
+                <th className="px-4 py-2.5 whitespace-nowrap">Requested By</th>
+                <th className="px-4 py-2.5 whitespace-nowrap">Reason</th>
+                <th className="px-4 py-2.5 whitespace-nowrap">Submitted</th>
+                <th className="px-4 py-2.5 text-center whitespace-nowrap">Status</th>
+                <th className="px-4 py-2.5 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {displayRequests.map(req => (
-                <tr key={req.id} className="text-[12px] hover:bg-slate-50/50">
-                  <td className="px-4 py-3">
-                    <div className="font-black text-slate-800">{req.candidateName}</div>
-                    <div className="text-[10px] text-slate-500 font-bold">{req.candidateId}</div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="font-bold text-slate-700">{req.requestedByName}</div>
-                    <div className="text-[10px] text-slate-500">{req.requestedByEmail}</div>
-                  </td>
-                  <td className="px-4 py-3 max-w-xs">
-                    <div className="font-medium text-slate-700 whitespace-pre-wrap break-words">{req.reason}</div>
-                    {req.status !== 'PENDING' && req.decisionNotes && (
-                      <div className="mt-1 text-[10px] text-slate-500 italic">
-                        Manager note: {req.decisionNotes}
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {displayRequests.map(req => {
+                const submitted = formatDateParts(req.createdAt);
+                const decided = formatDateParts(req.decidedAt);
+                return (
+                  <tr key={req.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="px-4 py-2.5 align-middle">
+                      <div className="font-semibold text-slate-900 truncate" title={req.candidateName}>
+                        {req.candidateName}
                       </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-slate-600">
-                    <div className="flex items-center gap-1">
-                      <Clock size={12} className="text-slate-400" />
-                      {formatTime(req.createdAt)}
-                    </div>
-                    {req.status !== 'PENDING' && req.decidedAt && (
-                      <div className="text-[10px] text-slate-400 mt-0.5">
-                        decided {formatTime(req.decidedAt)}
+                      <div className="text-[11px] text-slate-400 font-mono truncate" title={req.candidateId}>
+                        {req.candidateId}
                       </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className={`px-2 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${statusPill(req.status)}`}>
-                      {req.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {req.status === 'PENDING' ? (
-                      <div className="flex justify-end gap-2">
-                        <button
-                          onClick={() => handleApprove(req)}
-                          disabled={actionBusy === req.id}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 text-white text-[10px] font-black uppercase tracking-widest rounded-lg"
-                        >
-                          <Check size={12} /> Approve
-                        </button>
-                        <button
-                          onClick={() => { setRejectTarget(req); setRejectNotes(''); }}
-                          disabled={actionBusy === req.id}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-[10px] font-black uppercase tracking-widest rounded-lg"
-                        >
-                          <XIcon size={12} /> Reject
-                        </button>
+                    </td>
+                    <td className="px-4 py-2.5 align-middle">
+                      <div className="font-medium text-slate-800 truncate" title={req.requestedByName}>
+                        {req.requestedByName}
                       </div>
-                    ) : (
-                      <span className="text-[10px] text-slate-400">
-                        by {req.decidedByName || '—'}
+                      <div className="text-[11px] text-slate-500 truncate" title={req.requestedByEmail}>
+                        {req.requestedByEmail}
+                      </div>
+                    </td>
+                    <td className="px-4 py-2.5 align-middle">
+                      <div className="text-slate-700 line-clamp-2 break-words" title={req.reason}>
+                        {req.reason}
+                      </div>
+                      {req.status !== 'PENDING' && req.decisionNotes && (
+                        <div className="mt-0.5 text-[11px] text-slate-500 italic truncate" title={req.decisionNotes}>
+                          Note: {req.decisionNotes}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 align-middle text-slate-600">
+                      <div className="flex items-center gap-1.5 whitespace-nowrap">
+                        <Clock size={12} className="text-slate-400 shrink-0" />
+                        <span className="font-medium text-slate-700">{submitted.date}</span>
+                      </div>
+                      {submitted.time && (
+                        <div className="text-[11px] text-slate-400 pl-[18px] whitespace-nowrap">
+                          {submitted.time}
+                        </div>
+                      )}
+                      {req.status !== 'PENDING' && req.decidedAt && (
+                        <div className="text-[10px] text-slate-400 pl-[18px] whitespace-nowrap">
+                          Decided {decided.date}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 align-middle text-center">
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide border whitespace-nowrap ${statusPill(req.status)}`}>
+                        {req.status}
                       </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-4 py-2.5 align-middle text-right">
+                      {req.status === 'PENDING' ? (
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => handleApprove(req)}
+                            disabled={actionBusy === req.id}
+                            className="inline-flex items-center justify-center gap-1 h-7 px-2.5 bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 text-white text-[11px] font-semibold rounded-md whitespace-nowrap transition-colors"
+                          >
+                            <Check size={12} /> Approve
+                          </button>
+                          <button
+                            onClick={() => { setRejectTarget(req); setRejectNotes(''); }}
+                            disabled={actionBusy === req.id}
+                            className="inline-flex items-center justify-center gap-1 h-7 px-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-[11px] font-semibold rounded-md whitespace-nowrap transition-colors"
+                          >
+                            <XIcon size={12} /> Reject
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-500 whitespace-nowrap">
+                          by {req.decidedByName || '—'}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
