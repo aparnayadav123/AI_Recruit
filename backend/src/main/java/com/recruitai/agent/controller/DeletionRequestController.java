@@ -21,6 +21,7 @@ public class DeletionRequestController {
 
     @Autowired private DeletionRequestService service;
     @Autowired private UserRepository userRepository;
+    @Autowired private org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
 
     private String currentEmail(Authentication auth) {
         if (auth != null && auth.getName() != null && !"anonymousUser".equalsIgnoreCase(auth.getName())) {
@@ -40,8 +41,20 @@ public class DeletionRequestController {
 
     private String displayName(String email) {
         if (email == null) return "Unknown";
-        Optional<User> u = userRepository.findByEmail(email);
-        return u.map(User::getName).filter(n -> n != null && !n.isBlank()).orElse(email);
+        try {
+            org.springframework.data.mongodb.core.query.Query q =
+                    new org.springframework.data.mongodb.core.query.Query(
+                            org.springframework.data.mongodb.core.query.Criteria.where("email").is(email));
+            q.fields().include("name").exclude("_id");
+            org.bson.Document doc = mongoTemplate.findOne(q, org.bson.Document.class, "users");
+            if (doc != null) {
+                String name = doc.getString("name");
+                if (name != null && !name.isBlank()) {
+                    return name;
+                }
+            }
+        } catch (Exception ignored) {}
+        return email;
     }
 
     private boolean isManager(String role) {

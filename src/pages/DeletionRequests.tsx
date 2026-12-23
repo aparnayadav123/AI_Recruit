@@ -97,10 +97,16 @@ const DeletionRequests: React.FC = () => {
     if (!ok) return;
     setActionBusy(req.id);
     try {
-      await api.post(`/deletion-requests/${req.id}/approve`, {});
+      await api.post(`/deletion-requests/${req.id}/approve`, {}, { timeout: 25000 });
+      setRequests(prev => prev.map(r => r.id === req.id ? { ...r, status: 'APPROVED' } : r));
       await fetchRequests();
     } catch (e: any) {
-      alert(`Approve failed: ${e?.response?.data?.message || 'Unknown error'}`);
+      const msg =
+        e?.response?.data?.message ||
+        e?.response?.data?.error ||
+        (e?.code === 'ECONNABORTED' ? 'Request timed out. Please try again.' : e?.message) ||
+        'Unknown error';
+      alert(`Approve failed: ${msg}`);
     } finally {
       setActionBusy(null);
     }
@@ -112,12 +118,17 @@ const DeletionRequests: React.FC = () => {
     try {
       await api.post(`/deletion-requests/${rejectTarget.id}/reject`, {
         notes: rejectNotes.trim() || null,
-      });
+      }, { timeout: 25000 });
       setRejectTarget(null);
       setRejectNotes('');
       await fetchRequests();
     } catch (e: any) {
-      alert(`Reject failed: ${e?.response?.data?.message || 'Unknown error'}`);
+      const msg =
+        e?.response?.data?.message ||
+        e?.response?.data?.error ||
+        (e?.code === 'ECONNABORTED' ? 'Request timed out. Please try again.' : e?.message) ||
+        'Unknown error';
+      alert(`Reject failed: ${msg}`);
     } finally {
       setActionBusy(null);
     }

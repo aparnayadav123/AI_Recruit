@@ -43,6 +43,9 @@ public class DataBackupService {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @org.springframework.beans.factory.annotation.Value("${app.backup.enabled:false}")
+    private boolean backupEnabled;
+
     @jakarta.annotation.PostConstruct
     public void startupRestore() {
         logger.info("DataBackupService initialized. Performing startup restore...");
@@ -51,15 +54,19 @@ public class DataBackupService {
 
     @jakarta.annotation.PreDestroy
     public void shutdownBackup() {
+        if (!backupEnabled) return;
         logger.info("Application shutting down. Performing final data backup...");
         backupData();
     }
 
     /**
-     * Periodically backup data every 2 minutes for increased persistence
+     * Periodically backup data every 2 minutes when enabled (disabled by default in cloud MongoDB Atlas deployments).
      */
     @Scheduled(fixedRate = 120000)
     public void backupData() {
+        if (!backupEnabled) {
+            return;
+        }
         logger.info("Starting scheduled data backup...");
 
         File directory = new File(DATA_DIR);
