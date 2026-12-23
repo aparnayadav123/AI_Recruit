@@ -73,7 +73,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
     } catch { return []; }
   }, []);
   const [candidates, setCandidates] = useState<Candidate[]>(initialCandidatesCache);
-  const [filteredCandidates, setFilteredCandidates] = useState<Candidate[]>(initialCandidatesCache);
+  const lastCandidatesSigRef = React.useRef<string>(JSON.stringify(initialCandidatesCache));
   const [currentPage, setCurrentPage] = useState(1);
 
   const [jobs, setJobs] = useState<any[]>(() => {
@@ -142,20 +142,6 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
 
   // ============== EFFECTS ==============
   useEffect(() => {
-    if (highlightId && filteredCandidates.length > 0) {
-      const index = filteredCandidates.findIndex(c => c.id === highlightId);
-      if (index !== -1) {
-        const targetPage = Math.ceil((index + 1) / itemsPerPage);
-        if (currentPage !== targetPage) setCurrentPage(targetPage);
-        setTimeout(() => {
-          const element = document.getElementById(`candidate-${highlightId}`);
-          if (element) element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 500);
-      }
-    }
-  }, [highlightId, filteredCandidates, itemsPerPage]);
-
-  useEffect(() => {
     if (highlightId) {
       const timer = setTimeout(() => {
         navigate(location.pathname, { replace: true, state: {} });
@@ -167,17 +153,16 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
   useEffect(() => {
     fetchCandidates();
     fetchJobs();
-    const onFocus = () => { fetchCandidates(); };
+    let lastRefreshAt = Date.now();
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') fetchCandidates();
+      if (document.visibilityState === 'visible' && Date.now() - lastRefreshAt > 5000) {
+        lastRefreshAt = Date.now();
+        fetchCandidates();
+      }
     };
-    window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
-    const poll = setInterval(fetchCandidates, 20000);
     return () => {
-      window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
-      clearInterval(poll);
     };
   }, []);
 
@@ -201,11 +186,13 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
         ...c,
         appliedDate: (c.createdAt && typeof c.createdAt === 'string')
           ? c.createdAt.split('T')[0]
-          : new Date().toISOString().split('T')[0],
+          : '',
       }));
+      const sig = JSON.stringify(data);
+      if (sig === lastCandidatesSigRef.current) return;
+      lastCandidatesSigRef.current = sig;
       setCandidates(data);
-      setFilteredCandidates(data);
-      try { localStorage.setItem('recruitai_candidates_cache_v1', JSON.stringify(data)); } catch { /* ignore */ }
+      try { localStorage.setItem('recruitai_candidates_cache_v1', sig); } catch { /* ignore */ }
     } catch (error) {
       console.error('Failed to fetch candidates:', error);
     }
@@ -236,7 +223,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
   };
 
   // ============== FILTERING ==============
-  useEffect(() => {
+  const filteredCandidates = React.useMemo(() => {
     let filtered = [...candidates];
 
     const rawQ = (localSearch || searchQuery).trim();
@@ -297,9 +284,26 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
       return sa !== sb ? sa - sb : (b.fitScore || 0) - (a.fitScore || 0);
     });
 
-    setFilteredCandidates(filtered);
-    setCurrentPage(1);
+    return filtered;
   }, [searchQuery, localSearch, selectedSkill, selectedJob, selectedSource, candidates, statusParam]);
+
+  useEffect(() => {
+    if (highlightId && filteredCandidates.length > 0) {
+      const index = filteredCandidates.findIndex(c => c.id === highlightId);
+      if (index !== -1) {
+        const targetPage = Math.ceil((index + 1) / itemsPerPage);
+        if (currentPage !== targetPage) setCurrentPage(targetPage);
+        setTimeout(() => {
+          const element = document.getElementById(`candidate-${highlightId}`);
+          if (element) element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 500);
+      }
+    }
+  }, [highlightId, filteredCandidates, itemsPerPage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, localSearch, selectedSkill, selectedJob, selectedSource, statusParam]);
 
   const totalPages = Math.ceil(filteredCandidates.length / itemsPerPage);
   const paginatedCandidates = filteredCandidates.slice(
@@ -373,7 +377,6 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
 
   const handleStatusUpdate = async (id: string, newStatus: string) => {
     setCandidates(prev => prev.map(c => c.id === id ? { ...c, status: newStatus as any } : c));
-    setFilteredCandidates(prev => prev.map(c => c.id === id ? { ...c, status: newStatus as any } : c));
     try {
       await api.patch(`/candidates/${id}/status`, null, { params: { status: newStatus } });
     } catch (error) {
@@ -395,7 +398,6 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
     }
     if (!jobId) {
       setCandidates(prev => prev.map(c => c.id === id ? { ...c, jobId: '', assignedTo: '', assignedBy: assignerName } : c));
-      setFilteredCandidates(prev => prev.map(c => c.id === id ? { ...c, jobId: '', assignedTo: '', assignedBy: assignerName } : c));
       try {
         await api.patch(`/candidates/${id}/assign-job`, null, { params: { jobId: '', role: '', jobAssignedBy: assignerName } });
       } catch (error) {
@@ -408,7 +410,6 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
     const job = jobs.find(j => j.id === jobId);
     if (!job) return;
     setCandidates(prev => prev.map(c => c.id === id ? { ...c, jobId, assignedTo: job.title, assignedBy: assignerName } : c));
-    setFilteredCandidates(prev => prev.map(c => c.id === id ? { ...c, jobId, assignedTo: job.title, assignedBy: assignerName } : c));
     try {
       await api.patch(`/candidates/${id}/assign-job`, null, { params: { jobId, role: job.title, jobAssignedBy: assignerName } });
     } catch (error) {
@@ -597,12 +598,8 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
         payload.uploadedBy = uploaderName;
         const res = await api.post('/candidates', payload);
         setCandidates(prev => [res.data, ...prev]);
-        if (selectedJob === 'All Jobs' || res.data.role === selectedJob) {
-          setFilteredCandidates(prev => [res.data, ...prev]);
-        }
       } else if (selectedCandidate) {
         setCandidates(prev => prev.map(c => c.id === selectedCandidate.id ? { ...c, ...payload } : c));
-        setFilteredCandidates(prev => prev.map(c => c.id === selectedCandidate.id ? { ...c, ...payload } : c));
         await api.put(`/candidates/${selectedCandidate.id}`, payload);
       }
       setIsCandidateModalOpen(false);
@@ -715,7 +712,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
               <select
                 value={selectedSkill}
                 onChange={e => setSelectedSkill(e.target.value)}
-                className="h-9 pl-9 pr-8 bg-white border border-slate-300 rounded-lg outline-none text-[11px] font-bold text-gray-600 appearance-none min-w-[140px] cursor-pointer hover:border-indigo-100 transition-all shadow-sm"
+                className="h-9 pl-9 pr-8 bg-white border border-slate-300 rounded-lg outline-none text-[11px] font-bold text-gray-600 appearance-none w-[160px] truncate cursor-pointer hover:border-indigo-100 transition-all shadow-sm"
               >
                 <option>All Skills</option>
                 {Array.from(new Set(candidates.flatMap(c => c.skills || []))).map(skill => (
@@ -730,7 +727,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
               <select
                 value={selectedJob}
                 onChange={e => setSelectedJob(e.target.value)}
-                className="h-9 pl-9 pr-8 bg-white border border-slate-300 rounded-lg outline-none text-[11px] font-bold text-gray-600 appearance-none min-w-[140px] cursor-pointer hover:border-indigo-100 transition-all shadow-sm"
+                className="h-9 pl-9 pr-8 bg-white border border-slate-300 rounded-lg outline-none text-[11px] font-bold text-gray-600 appearance-none w-[170px] truncate cursor-pointer hover:border-indigo-100 transition-all shadow-sm"
               >
                 <option>All Jobs</option>
                 {jobs.map(job => <option key={job.id} value={job.title}>{job.title}</option>)}
@@ -743,7 +740,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
               <select
                 value={selectedSource}
                 onChange={e => setSelectedSource(e.target.value)}
-                className="h-9 pl-9 pr-8 bg-white border border-slate-300 rounded-lg outline-none text-[11px] font-bold text-gray-600 appearance-none min-w-[140px] cursor-pointer hover:border-indigo-100 transition-all shadow-sm"
+                className="h-9 pl-9 pr-8 bg-white border border-slate-300 rounded-lg outline-none text-[11px] font-bold text-gray-600 appearance-none w-[150px] truncate cursor-pointer hover:border-indigo-100 transition-all shadow-sm"
               >
                 <option>All Sources</option>
                 {Array.from(new Set(['OryFolks', ...candidates.map(c => c.source || 'Direct')])).map(src => (
