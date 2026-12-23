@@ -108,10 +108,21 @@ const getInitials = (name?: string) => {
     return parts[0].slice(0, 2).toUpperCase();
 };
 
+const REJECTED_CACHE_KEY = 'recruitai_rejected_cache_v1';
+
+function readRejectedCache(): EnrichedRejectedCandidate[] {
+    try {
+        const raw = localStorage.getItem(REJECTED_CACHE_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+}
+
 const RejectedCandidates: React.FC = () => {
     const navigate = useNavigate();
-    const [rows, setRows] = useState<EnrichedRejectedCandidate[]>([]);
-    const [loading, setLoading] = useState(true);
+    const initialCache = useMemo(() => readRejectedCache(), []);
+    const [rows, setRows] = useState<EnrichedRejectedCandidate[]>(initialCache);
+    const [loading, setLoading] = useState(initialCache.length === 0);
     const [error, setError] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [reasonFilter, setReasonFilter] = useState('All');
@@ -124,12 +135,12 @@ const RejectedCandidates: React.FC = () => {
     const [reconsiderTarget, setReconsiderTarget] = useState<EnrichedRejectedCandidate | null>(null);
 
     const load = async () => {
-        setLoading(true);
+        if (rows.length === 0) setLoading(true);
         setError(null);
         try {
             const [appsRes, candsRes] = await Promise.all([
                 api.get('/applications/rejected').catch(() => ({ data: [] })),
-                api.get('/candidates?size=1000').catch(() => ({ data: [] })),
+                api.get('/candidates/status/Rejected').catch(() => ({ data: [] })),
             ]);
 
             const apps: JobApplication[] = Array.isArray(appsRes.data) ? appsRes.data : [];
@@ -200,10 +211,10 @@ const RejectedCandidates: React.FC = () => {
             });
 
             setRows(merged);
+            try { localStorage.setItem(REJECTED_CACHE_KEY, JSON.stringify(merged)); } catch { /* ignore */ }
         } catch (e) {
             console.error(e);
-            setError('Failed to load rejected candidates.');
-            setRows([]);
+            if (rows.length === 0) setError('Failed to load rejected candidates.');
         } finally {
             setLoading(false);
         }

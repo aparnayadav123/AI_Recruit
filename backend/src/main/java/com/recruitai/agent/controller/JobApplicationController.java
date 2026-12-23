@@ -93,6 +93,11 @@ public class JobApplicationController {
                 applicationService.getApplicationsByStatus(JobApplication.ApplicationStatus.REJECTED));
     }
 
+    @GetMapping("/tracker")
+    public ResponseEntity<List<JobApplication>> getTrackerApplications() {
+        return ResponseEntity.ok(applicationService.getTrackerApplications());
+    }
+
     @GetMapping("/rejection-reasons")
     public ResponseEntity<List<String>> getRejectionReasons() {
         return ResponseEntity.ok(java.util.List.of(

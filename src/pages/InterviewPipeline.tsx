@@ -7,9 +7,20 @@ import { useSearchHighlight } from '../hooks/useSearchHighlight';
 import { useSearch } from '../contexts/SearchContext';
 import { INTERVIEW_ROUNDS as ROUNDS, roundOf } from '../constants/interviewRounds';
 
+const PIPELINE_CACHE_KEY = 'recruitai_pipeline_cache_v1';
+
+function readPipelineCache(): Candidate[] {
+    try {
+        const raw = localStorage.getItem(PIPELINE_CACHE_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+}
+
 const InterviewPipeline: React.FC = () => {
-    const [candidates, setCandidates] = useState<Candidate[]>([]);
-    const [loading, setLoading] = useState(true);
+    const initialCache = useMemo(() => readPipelineCache(), []);
+    const [candidates, setCandidates] = useState<Candidate[]>(initialCache);
+    const [loading, setLoading] = useState(initialCache.length === 0);
     const [selectedRoundId, setSelectedRoundId] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState<'All' | 'Scheduled' | 'Passed' | 'Rejected'>('All');
@@ -36,10 +47,11 @@ const InterviewPipeline: React.FC = () => {
 
     const fetchCandidates = async () => {
         try {
-            const response = await api.get('/candidates?size=1000');
-            const data = response.data.content || response.data;
+            const response = await api.get('/candidates/status/Interview');
+            const data = Array.isArray(response.data) ? response.data : (response.data?.content || []);
             const interviewCandidates = data.filter((c: Candidate) => c.status === 'Interview');
             setCandidates(interviewCandidates);
+            try { localStorage.setItem(PIPELINE_CACHE_KEY, JSON.stringify(interviewCandidates)); } catch { /* ignore */ }
         } catch (error) {
             console.error("Failed to fetch candidates", error);
         } finally {

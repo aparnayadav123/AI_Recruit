@@ -201,6 +201,9 @@ const Layout: React.FC = () => {
         localStorage.removeItem('recruitai_candidates_cache_v1');
         localStorage.removeItem('recruitai_jobs_cache_v1');
         localStorage.removeItem('recruitai_jobs_list_cache_v1');
+        localStorage.removeItem('recruitai_rejected_cache_v1');
+        localStorage.removeItem('recruitai_pipeline_cache_v1');
+        localStorage.removeItem('recruitai_tracker_cache_v1');
         navigate('/login');
     };
 

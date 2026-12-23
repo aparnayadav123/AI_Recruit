@@ -3,6 +3,7 @@ package com.recruitai.agent.config;
 import com.recruitai.agent.entity.Candidate;
 import com.recruitai.agent.entity.Interview;
 import com.recruitai.agent.entity.Job;
+import com.recruitai.agent.entity.JobApplication;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -50,6 +51,13 @@ public class PerformanceIndexConfig {
                 mongoTemplate.indexOps(Interview.class)
                         .ensureIndex(new Index().on("status", Sort.Direction.ASC)
                                 .on("startTime", Sort.Direction.ASC));
+
+                mongoTemplate.indexOps(JobApplication.class)
+                        .ensureIndex(new Index().on("status", Sort.Direction.ASC));
+                mongoTemplate.indexOps(JobApplication.class)
+                        .ensureIndex(new Index().on("appliedDate", Sort.Direction.DESC));
+                mongoTemplate.indexOps(JobApplication.class)
+                        .ensureIndex(new Index().on("candidateId", Sort.Direction.ASC));
                 log.info("Verified MongoDB performance indexes.");
             } catch (Exception e) {
                 log.warn("Non-fatal error ensuring MongoDB performance indexes: {}", e.getMessage());

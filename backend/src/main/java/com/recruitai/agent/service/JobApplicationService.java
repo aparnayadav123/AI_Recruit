@@ -1,15 +1,25 @@
 package com.recruitai.agent.service;
 
+import com.recruitai.agent.entity.Candidate;
+import com.recruitai.agent.entity.Job;
 import com.recruitai.agent.entity.JobApplication;
 import com.recruitai.agent.entity.JobApplication.ApplicationStatus;
 import com.recruitai.agent.entity.InterviewStage;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import com.recruitai.agent.repository.JobApplicationRepository;
 import com.recruitai.agent.repository.CandidateRepository;
 import com.recruitai.agent.repository.JobRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +46,9 @@ public class JobApplicationService {
 
     @Autowired(required = false)
     private CandidateLifecycleService lifecycleService;
+
+    @Autowired
+    private MongoTemplate mongoTemplate;
 
     public JobApplication createApplication(JobApplication application) {
         // Validate candidate exists
@@ -80,60 +93,53 @@ public class JobApplicationService {
     }
 
     public List<JobApplication> getApplicationsByStatus(ApplicationStatus status) {
-        if (status == ApplicationStatus.REJECTED) {
-            try {
-                if (lifecycleService != null) {
-                    List<com.recruitai.agent.entity.Candidate> rejectedCandidates = candidateRepository.findByStatus("Rejected");
-                    for (com.recruitai.agent.entity.Candidate c : rejectedCandidates) {
-                        try {
-                            lifecycleService.syncApplication(c);
-                        } catch (Exception ignored) {}
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
         List<JobApplication> list = applicationRepository.findByStatus(status);
-        if (status == ApplicationStatus.REJECTED) {
+        if (status == ApplicationStatus.REJECTED && !list.isEmpty()) {
+            // Batch-load referenced candidates & jobs in 2 queries (eliminates N+1 DB roundtrips and writes on GET).
+            Set<String> candIds = new HashSet<>();
+            Set<String> jobIds = new HashSet<>();
             for (JobApplication app : list) {
-                boolean dirty = false;
-                com.recruitai.agent.entity.Candidate c = candidateRepository.findById(app.getCandidateId()).orElse(null);
-                if ((app.getCandidateName() == null || app.getCandidateName().isBlank()) && c != null) {
-                    app.setCandidateName(c.getName());
-                    dirty = true;
+                boolean needsCand = isBlank(app.getCandidateName()) || isBlank(app.getRejectionReason())
+                        || isBlank(app.getRejectedBy()) || app.getRejectedDate() == null;
+                if (needsCand && !isBlank(app.getCandidateId())) {
+                    candIds.add(app.getCandidateId());
                 }
-                if (app.getJobTitle() == null || app.getJobTitle().isBlank()) {
-                    if (app.getJobId() != null) {
-                        jobRepository.findById(app.getJobId()).ifPresent(j -> app.setJobTitle(j.getTitle()));
-                    }
-                    if ((app.getJobTitle() == null || app.getJobTitle().isBlank()) && c != null && c.getRole() != null) {
+                if (isBlank(app.getJobTitle()) && !isBlank(app.getJobId())) {
+                    jobIds.add(app.getJobId());
+                }
+            }
+
+            Map<String, Candidate> candMap = new HashMap<>();
+            if (!candIds.isEmpty()) {
+                candidateRepository.findAllById(candIds).forEach(c -> candMap.put(c.getId(), c));
+            }
+            Map<String, Job> jobMap = new HashMap<>();
+            if (!jobIds.isEmpty()) {
+                jobRepository.findAllById(jobIds).forEach(j -> jobMap.put(j.getId(), j));
+            }
+
+            for (JobApplication app : list) {
+                Candidate c = app.getCandidateId() != null ? candMap.get(app.getCandidateId()) : null;
+                if (isBlank(app.getCandidateName()) && c != null) {
+                    app.setCandidateName(c.getName());
+                }
+                if (isBlank(app.getJobTitle())) {
+                    Job j = app.getJobId() != null ? jobMap.get(app.getJobId()) : null;
+                    if (j != null && !isBlank(j.getTitle())) {
+                        app.setJobTitle(j.getTitle());
+                    } else if (c != null && !isBlank(c.getRole())) {
                         app.setJobTitle(c.getRole());
                     }
-                    if (app.getJobTitle() != null) dirty = true;
                 }
-                if (app.getRejectionReason() == null || app.getRejectionReason().isBlank()) {
-                    if (c != null && c.getRejectionReason() != null && !c.getRejectionReason().isBlank()) {
-                        app.setRejectionReason(c.getRejectionReason());
-                    } else {
-                        app.setRejectionReason("Profile does not meet criteria");
-                    }
-                    dirty = true;
+                if (isBlank(app.getRejectionReason())) {
+                    app.setRejectionReason(c != null && !isBlank(c.getRejectionReason())
+                            ? c.getRejectionReason()
+                            : "Profile does not meet criteria");
                 }
-                if (app.getRejectedBy() == null || app.getRejectedBy().isBlank()) {
-                    if (c != null && c.getRejectedBy() != null && !c.getRejectedBy().isBlank()) {
-                        app.setRejectedBy(c.getRejectedBy());
-                    } else if (auditRepository != null) {
-                        List<com.recruitai.agent.entity.CandidateAuditEvent> events =
-                                auditRepository.findByCandidateIdOrderByTimestampDesc(app.getCandidateId());
-                        String foundActor = events.stream()
-                                .filter(e -> "REJECT".equalsIgnoreCase(e.getAction()) && e.getActor() != null && !e.getActor().isBlank())
-                                .map(com.recruitai.agent.entity.CandidateAuditEvent::getActor)
-                                .findFirst()
-                                .orElse("Hiring Team");
-                        app.setRejectedBy(foundActor);
-                    } else {
-                        app.setRejectedBy("Hiring Team");
-                    }
-                    dirty = true;
+                if (isBlank(app.getRejectedBy())) {
+                    app.setRejectedBy(c != null && !isBlank(c.getRejectedBy())
+                            ? c.getRejectedBy()
+                            : "Hiring Team");
                 }
                 if (app.getRejectedDate() == null) {
                     if (c != null && c.getRejectedDate() != null) {
@@ -143,18 +149,33 @@ public class JobApplicationService {
                     } else if (app.getUpdatedAt() != null) {
                         app.setRejectedDate(app.getUpdatedAt());
                     } else {
-                        app.setRejectedDate(LocalDateTime.now());
+                        app.setRejectedDate(app.getAppliedDate());
                     }
-                    dirty = true;
-                }
-                if (dirty) {
-                    try {
-                        applicationRepository.save(app);
-                    } catch (Exception ignored) {}
                 }
             }
         }
         return list;
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /**
+     * Lightweight projection for the Application Tracker table — excludes heavy
+     * embedded arrays/blobs (stages, coverLetter, notes, remarks, resumeUrl) and
+     * filters deleted records directly in MongoDB.
+     */
+    public List<JobApplication> getTrackerApplications() {
+        Query query = new Query(Criteria.where("deleted").ne(true));
+        query.with(Sort.by(Sort.Direction.DESC, "appliedDate"));
+        query.fields()
+                .exclude("stages")
+                .exclude("coverLetter")
+                .exclude("notes")
+                .exclude("remarks")
+                .exclude("resumeUrl");
+        return mongoTemplate.find(query, JobApplication.class);
     }
 
     public Page<JobApplication> getApplicationsByStatus(ApplicationStatus status, Pageable pageable) {

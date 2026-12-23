@@ -23,24 +23,51 @@ const fmtDate = (d?: string) => {
     catch { return d; }
 };
 
+const TRACKER_CACHE_KEY = 'recruitai_tracker_cache_v1';
+
+function readTrackerCache(): JobApplication[] {
+    try {
+        const raw = localStorage.getItem(TRACKER_CACHE_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+}
+
 const ApplicationTracker: React.FC = () => {
     const navigate = useNavigate();
-    const [apps, setApps] = useState<JobApplication[]>([]);
-    const [loading, setLoading] = useState(true);
+    const initialCache = useMemo(() => readTrackerCache(), []);
+    const [apps, setApps] = useState<JobApplication[]>(initialCache);
+    const [loading, setLoading] = useState(initialCache.length === 0);
     const [error, setError] = useState<string | null>(null);
     const [q, setQ] = useState('');
     const [statusFilter, setStatusFilter] = useState('All');
 
     useEffect(() => {
         (async () => {
-            setLoading(true);
+            if (initialCache.length === 0) setLoading(true);
             setError(null);
             try {
-                const res = await api.get('/applications?size=2000&sortBy=appliedDate&sortDir=desc');
-                const data: JobApplication[] = res.data?.content || res.data || [];
-                setApps(data.filter(a => !a.deleted));
-            } catch (e) { console.error(e); setError('Failed to load applications.'); setApps([]); }
-            finally { setLoading(false); }
+                let data: JobApplication[] = [];
+                try {
+                    const res = await api.get('/applications/tracker');
+                    data = Array.isArray(res.data) ? res.data : (res.data?.content || []);
+                } catch (trackerErr: any) {
+                    if (trackerErr?.response?.status !== 404) throw trackerErr;
+                    const res = await api.get('/applications?size=2000&sortBy=appliedDate&sortDir=desc');
+                    data = res.data?.content || res.data || [];
+                }
+                const visible = data.filter(a => !a.deleted);
+                setApps(visible);
+                try { localStorage.setItem(TRACKER_CACHE_KEY, JSON.stringify(visible)); } catch { /* ignore */ }
+            } catch (e) {
+                console.error(e);
+                if (initialCache.length === 0) {
+                    setError('Failed to load applications.');
+                    setApps([]);
+                }
+            } finally {
+                setLoading(false);
+            }
         })();
     }, []);
 
