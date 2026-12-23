@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, MapPin, Users, User, Clock, MoreVertical, Briefcase, X, IndianRupee, Calendar, GraduationCap, Building2, Search, CheckCircle, Download } from 'lucide-react';
+import { Plus, MapPin, Users, User, Clock, MoreVertical, Briefcase, X, IndianRupee, Calendar, GraduationCap, Building2, Search, CheckCircle, Download, Mail, Phone, ExternalLink } from 'lucide-react';
 import api from '../api';
+import { formatCandidateId } from '../utils';
 import { useSearchHighlight } from '../hooks/useSearchHighlight';
 import { useSearch } from '../contexts/SearchContext';
 
@@ -71,6 +72,7 @@ const JobDetailsModal = ({
   const [candidates, setCandidates] = useState<any[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [applicantStatusFilter, setApplicantStatusFilter] = useState('ALL');
 
   // Use real data only
   const job = initialJob;
@@ -79,7 +81,7 @@ const JobDetailsModal = ({
     if (job?.id) {
       setLoadingCandidates(true);
       api.get(`/candidates/job/${job.id}`)
-        .then(res => setCandidates(res.data))
+        .then(res => setCandidates(Array.isArray(res.data) ? res.data : []))
         .catch(err => {
           console.error("Failed to load candidates", err);
           setCandidates([]);
@@ -88,15 +90,29 @@ const JobDetailsModal = ({
     }
   }, [job]);
 
-  const filteredCandidates = candidates.filter(c =>
-    c.name?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredCandidates = candidates.filter(c => {
+    if (applicantStatusFilter !== 'ALL' && String(c.status || '').toLowerCase() !== applicantStatusFilter.toLowerCase()) {
+      return false;
+    }
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return true;
+    const pool = [
+      c.name || '',
+      c.email || '',
+      c.phone || '',
+      c.status || '',
+      c.source || '',
+      c.sequenceId != null ? formatCandidateId(c.sequenceId) : '',
+      ...(c.skills || []).map((s: any) => String(s || '')),
+    ].join(' ').toLowerCase();
+    return pool.includes(q);
+  });
 
   // Export this job's applicants to an Excel-friendly CSV.
   const handleExportApplicants = () => {
-    const headers = ['Name', 'Email', 'Phone', 'Role', 'Status', 'Experience (yrs)', 'Fit Score', 'Skills', 'Source'];
+    const headers = ['ID', 'Name', 'Email', 'Phone', 'Role', 'Status', 'Experience (yrs)', 'Fit Score', 'Skills', 'Source'];
     const rows = filteredCandidates.map((c: any) => [
-      c.name || '', c.email || '', c.phone || '', c.role || '', c.status || '',
+      formatCandidateId(c.sequenceId), c.name || '', c.email || '', c.phone || '', c.role || '', c.status || '',
       c.experience ?? '', c.fitScore ?? '', (c.skills || []).join('; '), c.source || ''
     ]);
     const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -114,14 +130,15 @@ const JobDetailsModal = ({
 
   const stats = {
     total: candidates.length,
+    shortlisted: candidates.filter(c => ['Shortlisted', 'Screening'].includes(c.status)).length,
     interview: candidates.filter(c => c.status === 'Interview').length,
-    offer: candidates.filter(c => c.status === 'Offer').length,
+    offer: candidates.filter(c => ['Offer', 'Hired'].includes(c.status)).length,
     rejected: candidates.filter(c => c.status === 'Rejected').length
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl my-4 flex flex-col max-h-[90vh] border border-slate-300">
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-5xl my-4 flex flex-col max-h-[90vh] border border-slate-300">
 
         {/* Header Section */}
         <div className="p-5 border-b border-slate-300 relative bg-white">
@@ -177,27 +194,32 @@ const JobDetailsModal = ({
         </div>
 
         {/* Stats Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 divide-x divide-slate-300 border-b border-slate-300 bg-slate-50/40">
+        <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-300 bg-slate-50/50">
+          <div className="p-3.5 flex flex-col items-center justify-center text-center bg-blue-50/40">
+            <span className="text-[9px] font-black text-blue-700 uppercase tracking-widest mb-0.5">Total Applied</span>
+            <span className="text-lg font-black text-slate-900 tabular-nums">{stats.total}</span>
+          </div>
           <div className="p-3.5 flex flex-col items-center justify-center text-center">
-            <span className="text-[9px] font-black text-gray-600 uppercase tracking-widest mb-0.5">Total</span>
-            <span className="text-base font-black text-gray-900">{stats.total}</span>
+            <span className="text-[9px] font-black text-amber-600 uppercase tracking-widest mb-0.5">Screening / Shortlisted</span>
+            <span className="text-lg font-black text-amber-700 tabular-nums">{stats.shortlisted}</span>
           </div>
           <div className="p-3.5 flex flex-col items-center justify-center text-center">
             <span className="text-[9px] font-black text-blue-600 uppercase tracking-widest mb-0.5">Interviews</span>
-            <span className="text-base font-black text-blue-700">{stats.interview}</span>
+            <span className="text-lg font-black text-blue-700 tabular-nums">{stats.interview}</span>
           </div>
           <div className="p-3.5 flex flex-col items-center justify-center text-center">
-            <span className="text-[9px] font-black text-emerald-600 uppercase tracking-widest mb-0.5">Offered</span>
-            <span className="text-base font-black text-emerald-700">{stats.offer}</span>
+            <span className="text-[9px] font-black text-emerald-600 uppercase tracking-widest mb-0.5">Offered / Hired</span>
+            <span className="text-lg font-black text-emerald-700 tabular-nums">{stats.offer}</span>
           </div>
           <div className="p-3.5 flex flex-col items-center justify-center text-center">
             <span className="text-[9px] font-black text-rose-500 uppercase tracking-widest mb-0.5">Rejected</span>
-            <span className="text-base font-black text-rose-600">{stats.rejected}</span>
+            <span className="text-lg font-black text-rose-600 tabular-nums">{stats.rejected}</span>
           </div>
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
 
           {/* Left Column: Job Details (2/3 width) */}
           <div className="lg:col-span-2 space-y-6">
@@ -348,82 +370,217 @@ const JobDetailsModal = ({
                 )}
               </div>
             </div>
+          </div>
+          </div>
 
-            {/* Candidates Card */}
-            <div className="bg-white rounded-xl border border-slate-300 shadow-sm flex flex-col h-[400px]">
-              <div className="p-4 border-b border-slate-300">
-                <div className="flex justify-between items-center mb-3">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-xs font-black text-slate-900 uppercase tracking-wide">Applicants</h3>
-                    <span className="px-2 py-0.5 bg-slate-100 rounded-full text-xs font-bold text-slate-700">{filteredCandidates.length}</span>
-                  </div>
-                  <button
-                    onClick={handleExportApplicants}
-                    disabled={filteredCandidates.length === 0}
-                    title="Export applicants to Excel (CSV)"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Export
-                  </button>
+          {/* Full-Width Applicants List Section */}
+          <div className="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-xs">
+                  <Users size={16} />
                 </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs font-black text-slate-900 uppercase tracking-wide">Applicants List</h3>
+                    <span className="px-2.5 py-0.5 bg-blue-100 text-blue-800 rounded-full text-[11px] font-black tabular-nums">
+                      {candidates.length} {candidates.length === 1 ? 'Applied' : 'Applied'}
+                    </span>
+                    {(searchTerm || applicantStatusFilter !== 'ALL') && (
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        (Showing {filteredCandidates.length} of {candidates.length})
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                    Complete list of candidates who applied or were assigned to {job.title}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5" />
                   <input
                     type="text"
-                    placeholder="Search applicants..."
-                    className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium focus:ring-1 focus:ring-blue-500 outline-none"
+                    placeholder="Search name, ID, email, skills..."
+                    className="w-56 pl-9 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium focus:ring-1 focus:ring-blue-500 outline-none"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                   />
                 </div>
-              </div>
-
-              <div className="flex-1 overflow-y-auto">
-                {loadingCandidates ? (
-                  <div className="flex flex-col items-center justify-center h-full text-gray-500">
-                    <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mb-2"></div>
-                    <span className="text-xs">Loading applicants...</span>
-                  </div>
-                ) : filteredCandidates.length > 0 ? (
-                  <div className="divide-y divide-slate-200">
-                    {filteredCandidates.map((c, i) => (
-                      <div key={i} onClick={() => navigate(`/candidates/${c.id}`)} className="p-3 hover:bg-slate-50 transition-colors flex items-center justify-between group cursor-pointer" title="View Candidate">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 text-xs font-bold">
-                            {c.name ? c.name.charAt(0) : '?'}
-                          </div>
-                          <div>
-                            <div className="text-xs font-bold text-gray-900 group-hover:text-blue-600 transition-colors">{c.name}</div>
-                            <div className="text-[11px] text-gray-500">{c.email}</div>
-                          </div>
-                        </div>
-                        <div className="flex flex-col items-end gap-1">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide border ${c.status === 'Offer' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                            c.status === 'Interview' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                              c.status === 'Rejected' ? 'bg-rose-50 text-rose-700 border-rose-200' :
-                                'bg-slate-100 text-slate-600 border-slate-200'
-                            }`}>
-                            {c.status}
-                          </span>
-                          {c.assignedBy && (
-                            <div className="flex items-center gap-1 text-[9px] font-black text-blue-600 uppercase tracking-tighter">
-                              <User size={8} />
-                              BY {c.assignedBy.split(' ')[0]}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center h-full text-gray-400 p-6 text-center">
-                    <Users className="w-8 h-8 mb-2 opacity-30 text-slate-400" />
-                    <p className="text-xs font-bold text-slate-600">No applicants yet</p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">Candidates assigned or applied will appear here.</p>
-                  </div>
-                )}
+                <select
+                  value={applicantStatusFilter}
+                  onChange={(e) => setApplicantStatusFilter(e.target.value)}
+                  className="py-1.5 px-3 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-700 outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                >
+                  <option value="ALL">All Statuses ({candidates.length})</option>
+                  <option value="New">New</option>
+                  <option value="Screening">Screening</option>
+                  <option value="Shortlisted">Shortlisted</option>
+                  <option value="Interview">Interview</option>
+                  <option value="Offer">Offer</option>
+                  <option value="Hired">Hired</option>
+                  <option value="Rejected">Rejected</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleExportApplicants}
+                  disabled={filteredCandidates.length === 0}
+                  title="Export applicants to Excel (CSV)"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
+                >
+                  <Download className="w-3.5 h-3.5" /> Export CSV
+                </button>
               </div>
             </div>
+
+            {loadingCandidates ? (
+              <div className="flex flex-col items-center justify-center py-12 text-slate-500">
+                <div className="w-7 h-7 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mb-2.5"></div>
+                <span className="text-xs font-semibold">Loading applicants...</span>
+              </div>
+            ) : filteredCandidates.length > 0 ? (
+              <div className="overflow-x-auto max-h-[340px] overflow-y-auto">
+                <table className="w-full min-w-[760px] border-collapse text-left">
+                  <thead className="sticky top-0 z-10 bg-slate-100 border-b border-slate-200">
+                    <tr className="text-[10px] font-black text-slate-600 uppercase tracking-wider">
+                      <th className="py-2.5 px-3 w-12 text-center border-r border-slate-200/70">#</th>
+                      <th className="py-2.5 px-3 w-24 border-r border-slate-200/70">ID</th>
+                      <th className="py-2.5 px-3 border-r border-slate-200/70">Applicant</th>
+                      <th className="py-2.5 px-3 w-20 text-center border-r border-slate-200/70">Exp</th>
+                      <th className="py-2.5 px-3 w-48 border-r border-slate-200/70">Skills</th>
+                      <th className="py-2.5 px-3 w-24 text-center border-r border-slate-200/70">Fit Score</th>
+                      <th className="py-2.5 px-3 w-28 text-center border-r border-slate-200/70">Status</th>
+                      <th className="py-2.5 px-3 w-28 border-r border-slate-200/70">Source</th>
+                      <th className="py-2.5 px-3 w-24 text-right">Profile</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 text-xs">
+                    {filteredCandidates.map((c, idx) => {
+                      const cleanPhone = c.phone && c.phone !== 'NOT_FOUND' && c.phone !== 'Not Found' ? c.phone : null;
+                      const skillsList: string[] = Array.isArray(c.skills) ? c.skills : [];
+                      const fit = Number(c.fitScore || 0);
+                      return (
+                        <tr
+                          key={c.id || idx}
+                          onClick={() => navigate(`/candidates/${c.id}`)}
+                          className="hover:bg-blue-50/40 transition-colors cursor-pointer group"
+                        >
+                          <td className="py-2.5 px-3 text-center font-bold text-slate-500 border-r border-slate-100 tabular-nums">
+                            {idx + 1}
+                          </td>
+                          <td className="py-2.5 px-3 font-black text-[11px] text-slate-600 border-r border-slate-100 whitespace-nowrap">
+                            {formatCandidateId(c.sequenceId)}
+                          </td>
+                          <td className="py-2.5 px-3 border-r border-slate-100">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-black shrink-0">
+                                {c.name ? c.name.charAt(0).toUpperCase() : '?'}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 group-hover:text-blue-600 transition-colors truncate max-w-[200px]">
+                                  {c.name || 'Unnamed Candidate'}
+                                </div>
+                                <div className="flex items-center gap-2 text-[11px] text-slate-500 truncate max-w-[220px]">
+                                  <span className="inline-flex items-center gap-1 truncate">
+                                    <Mail size={10} className="shrink-0 text-slate-400" />
+                                    {c.email || '—'}
+                                  </span>
+                                </div>
+                                {cleanPhone && (
+                                  <div className="inline-flex items-center gap-1 text-[10px] text-slate-500 mt-0.5">
+                                    <Phone size={10} className="shrink-0 text-slate-400" />
+                                    {cleanPhone}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-bold text-slate-700 border-r border-slate-100 whitespace-nowrap">
+                            {c.experience ?? 0}y
+                          </td>
+                          <td className="py-2.5 px-3 border-r border-slate-100">
+                            {skillsList.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {skillsList.slice(0, 3).map((sk, si) => (
+                                  <span key={si} className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 rounded text-[10px] font-bold border border-indigo-100">
+                                    {sk}
+                                  </span>
+                                ))}
+                                {skillsList.length > 3 && (
+                                  <span className="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded text-[10px] font-bold">
+                                    +{skillsList.length - 3}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-center border-r border-slate-100 whitespace-nowrap">
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums ${
+                              fit >= 70 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : fit >= 40 ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+                            }`}>
+                              {fit}%
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-center border-r border-slate-100 whitespace-nowrap">
+                            <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide border ${
+                              c.status === 'Offer' || c.status === 'Hired' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                              c.status === 'Interview' ? 'bg-blue-50 text-blue-700 border-blue-200' :
+                              c.status === 'Shortlisted' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                              c.status === 'Rejected' ? 'bg-rose-50 text-rose-700 border-rose-200' :
+                              'bg-slate-100 text-slate-700 border-slate-200'
+                            }`}>
+                              {c.status || 'New'}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 border-r border-slate-100">
+                            <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 text-slate-700 border border-slate-200">
+                              {c.source || 'Direct'}
+                            </span>
+                            {c.assignedBy && (
+                              <div className="flex items-center gap-1 text-[9px] font-bold text-blue-600 uppercase mt-0.5">
+                                <User size={9} /> {c.assignedBy.split(' ')[0]}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 group-hover:underline">
+                              View <ExternalLink size={11} />
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-10 text-slate-400 px-6 text-center">
+                <Users className="w-8 h-8 mb-2 opacity-30 text-slate-400" />
+                <p className="text-xs font-bold text-slate-600">
+                  {candidates.length === 0 ? `No applicants for ${job.title} yet` : 'No applicants match your search or status filter'}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {candidates.length === 0
+                    ? 'Candidates who apply via OryFolks or get assigned to this job will appear here.'
+                    : 'Try clearing the search box or switching status filter.'}
+                </p>
+                {(searchTerm || applicantStatusFilter !== 'ALL') && (
+                  <button
+                    type="button"
+                    onClick={() => { setSearchTerm(''); setApplicantStatusFilter('ALL'); }}
+                    className="mt-2.5 text-[11px] font-bold text-blue-600 hover:underline"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -971,7 +1128,7 @@ const Jobs: React.FC<JobsProps> = ({ searchQuery = '' }) => {
       </div>
 
       {/* Filter Section with Premium Blue Border */}
-      <div className="bg-white p-3 rounded-xl border border-slate-300 shadow-sm flex items-center gap-3">
+      <div className="bg-white p-3 rounded-xl border border-slate-300 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 p-1 bg-gray-50 rounded-lg">
           {[
             { id: 'all', label: 'All', color: 'blue' },
@@ -992,6 +1149,15 @@ const Jobs: React.FC<JobsProps> = ({ searchQuery = '' }) => {
               {btn.label}
             </button>
           ))}
+        </div>
+        <div className="flex items-center gap-2 text-xs font-bold">
+          <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 tabular-nums">
+            {jobs.length} Jobs
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 tabular-nums">
+            <Users size={13} />
+            {jobs.reduce((sum, j) => sum + (Number(j.applicants) || 0), 0)} Total Applicants
+          </span>
         </div>
       </div>
 
@@ -1122,10 +1288,20 @@ const Jobs: React.FC<JobsProps> = ({ searchQuery = '' }) => {
                   </div>
 
                   <div className="flex items-center justify-between pt-3 border-t border-slate-300">
-                    <div className="flex items-center text-[10px] font-black text-gray-900">
-                      <Users size={11} className="mr-1.5 text-blue-300" />
-                      {job.applicants} Applicants
-                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setSelectedJobForDetails(job); }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors ${
+                        (job.applicants || 0) > 0
+                          ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                      title="View complete list of applicants"
+                    >
+                      <Users size={11} />
+                      <span className="tabular-nums">{job.applicants ?? 0}</span>
+                      <span>{(job.applicants ?? 0) === 1 ? 'Applicant' : 'Applicants'}</span>
+                    </button>
                     <div className="flex items-center gap-1">
                       {job.publishedToCareers && (
                         <span title="Live on oryfolks.com/careers" className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-widest bg-blue-50 text-blue-700 border border-blue-200">
