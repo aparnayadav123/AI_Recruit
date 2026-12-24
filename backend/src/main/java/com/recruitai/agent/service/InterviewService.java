@@ -1,6 +1,7 @@
 package com.recruitai.agent.service;
 
 import com.recruitai.agent.entity.Interview;
+import com.recruitai.agent.exception.ResourceNotFoundException;
 import com.recruitai.agent.repository.InterviewRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -24,10 +25,18 @@ public class InterviewService {
     private ZoomService zoomService;
 
     public Interview scheduleInterview(Interview interview) {
+        if (interview.getStatus() == null || interview.getStatus().isBlank()) {
+            interview.setStatus("Scheduled");
+        }
+
+        String candidateId = interview.getCandidateId();
+        boolean hasCandidateId = candidateId != null && !candidateId.isBlank();
+
         // Blocked candidates (fake / inappropriate) are NOT eligible for interviews.
         // Guard here too — the UI blocks it, but a direct API call must be rejected as well.
-        com.recruitai.agent.entity.Candidate blockCheck = (interview.getCandidateId() == null) ? null
-                : candidateRepository.findById(interview.getCandidateId()).orElse(null);
+        com.recruitai.agent.entity.Candidate blockCheck = hasCandidateId
+                ? candidateRepository.findById(candidateId).orElse(null)
+                : null;
         if (blockCheck != null && blockCheck.isBlocked()) {
             // Mapped to HTTP 400 by GlobalExceptionHandler (IllegalArgumentException).
             throw new IllegalArgumentException("Candidate is blocked and not eligible for interview.");
@@ -50,49 +59,50 @@ public class InterviewService {
 
         // Cleanup: Cancel any existing 'Scheduled' interviews for this candidate to
         // prevent duplicates
-        try {
-            List<Interview> existingInterviews = interviewRepository.findByCandidateId(interview.getCandidateId());
-            for (Interview existing : existingInterviews) {
-                if ("Scheduled".equalsIgnoreCase(existing.getStatus())) {
-                    existing.setStatus("Rescheduled");
-                    interviewRepository.save(existing);
+        if (hasCandidateId) {
+            try {
+                List<Interview> existingInterviews = interviewRepository.findByCandidateId(candidateId);
+                for (Interview existing : existingInterviews) {
+                    if ("Scheduled".equalsIgnoreCase(existing.getStatus())) {
+                        existing.setStatus("Rescheduled");
+                        interviewRepository.save(existing);
+                    }
                 }
+            } catch (Exception e) {
+                System.err.println("Warning: Failed to cleanup old interviews: " + e.getMessage());
             }
-        } catch (Exception e) {
-            System.err.println("Warning: Failed to cleanup old interviews: " + e.getMessage());
         }
 
         Interview saved = interviewRepository.save(interview);
 
         // Update Candidate Status and Interview Details
-        try {
-            com.recruitai.agent.entity.Candidate candidate = candidateRepository.findById(interview.getCandidateId())
-                    .orElse(null);
-            if (candidate != null) {
-                candidate.setStatus("Interview");
-                // Extract date and time parts
-                try {
-                    java.time.LocalDateTime dt = interview.getStartTime();
-                    if (dt != null) {
-                        candidate.setInterviewDate(dt.toLocalDate().toString());
-                        candidate.setInterviewTime(dt.toLocalTime().toString());
-                    } else {
-                        // Fallback
-                        candidate.setInterviewDate("Unknown");
-                        candidate.setInterviewTime("Unknown");
+        if (hasCandidateId) {
+            try {
+                com.recruitai.agent.entity.Candidate candidate = candidateRepository.findById(candidateId)
+                        .orElse(null);
+                if (candidate != null) {
+                    candidate.setStatus("Interview");
+                    try {
+                        java.time.LocalDateTime dt = interview.getStartTime();
+                        if (dt != null) {
+                            candidate.setInterviewDate(dt.toLocalDate().toString());
+                            candidate.setInterviewTime(dt.toLocalTime().toString());
+                        } else {
+                            candidate.setInterviewDate("Unknown");
+                            candidate.setInterviewTime("Unknown");
+                        }
+                    } catch (Exception e) {
+                        candidate.setInterviewDate("Error");
                     }
-                } catch (Exception e) {
-                    // Fallback if issues
-                    candidate.setInterviewDate("Error");
-                }
 
-                candidate.setInterviewType(interview.getType());
-                candidate.setInterviewNotes(interview.getNotes());
-                candidate.setInterviewMeetingLink(interview.getMeetingLink());
-                candidateRepository.save(candidate);
+                    candidate.setInterviewType(interview.getType());
+                    candidate.setInterviewNotes(interview.getNotes());
+                    candidate.setInterviewMeetingLink(interview.getMeetingLink());
+                    candidateRepository.save(candidate);
+                }
+            } catch (Exception e) {
+                System.err.println("Failed to update candidate status: " + e.getMessage());
             }
-        } catch (Exception e) {
-            System.err.println("Failed to update candidate status: " + e.getMessage());
         }
 
         // Create Notification with Formatted Date
@@ -146,18 +156,21 @@ public class InterviewService {
      * Cancelled → back to "Screening", etc.) and fires an in-app notification.
      */
     public Interview updateStatus(String interviewId, String newStatus) {
-        if (newStatus == null || newStatus.isBlank()) return null;
+        if (newStatus == null || newStatus.isBlank()) {
+            throw new IllegalArgumentException("Status is required. Allowed values: Scheduled, Rescheduled, Completed, Cancelled.");
+        }
+        String trimmed = newStatus.trim();
         // Normalise to Title case so equality checks elsewhere keep working
-        String normalized = newStatus.substring(0, 1).toUpperCase()
-                + newStatus.substring(1).toLowerCase();
+        String normalized = trimmed.substring(0, 1).toUpperCase()
+                + trimmed.substring(1).toLowerCase();
         java.util.Set<String> allowed = java.util.Set.of(
                 "Scheduled", "Rescheduled", "Completed", "Cancelled");
-        if (!allowed.contains(normalized)) return null;
+        if (!allowed.contains(normalized)) {
+            throw new IllegalArgumentException("Invalid interview status '" + newStatus + "'. Allowed values: Scheduled, Rescheduled, Completed, Cancelled.");
+        }
 
-        java.util.Optional<Interview> opt = interviewRepository.findById(interviewId);
-        if (opt.isEmpty()) return null;
-
-        Interview interview = opt.get();
+        Interview interview = interviewRepository.findById(interviewId)
+                .orElseThrow(() -> new ResourceNotFoundException("Interview", interviewId));
         String previous = interview.getStatus();
         interview.setStatus(normalized);
         Interview saved = interviewRepository.save(interview);
@@ -165,20 +178,22 @@ public class InterviewService {
         // Keep candidate in sync — when an interview is cancelled, drop them out of
         // the Interview stage; when completed, leave them at "Interview" so the
         // recruiter can decide the next move.
-        try {
-            com.recruitai.agent.entity.Candidate candidate =
-                    candidateRepository.findById(interview.getCandidateId()).orElse(null);
-            if (candidate != null) {
-                if ("Cancelled".equals(normalized) && "Interview".equalsIgnoreCase(candidate.getStatus())) {
-                    candidate.setStatus("Screening");
-                    candidate.setInterviewDate(null);
-                    candidate.setInterviewTime(null);
-                    candidate.setInterviewMeetingLink(null);
-                    candidateRepository.save(candidate);
+        if (interview.getCandidateId() != null && !interview.getCandidateId().isBlank()) {
+            try {
+                com.recruitai.agent.entity.Candidate candidate =
+                        candidateRepository.findById(interview.getCandidateId()).orElse(null);
+                if (candidate != null) {
+                    if ("Cancelled".equals(normalized) && "Interview".equalsIgnoreCase(candidate.getStatus())) {
+                        candidate.setStatus("Screening");
+                        candidate.setInterviewDate(null);
+                        candidate.setInterviewTime(null);
+                        candidate.setInterviewMeetingLink(null);
+                        candidateRepository.save(candidate);
+                    }
                 }
+            } catch (Exception e) {
+                System.err.println("Status sync failed for interview " + interviewId + ": " + e.getMessage());
             }
-        } catch (Exception e) {
-            System.err.println("Status sync failed for interview " + interviewId + ": " + e.getMessage());
         }
 
         // In-app notification so the bell icon picks it up

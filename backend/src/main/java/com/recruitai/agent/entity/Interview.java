@@ -20,11 +20,13 @@ public class Interview {
     @Field("start_time")
     @NotNull(message = "Start time is required")
     @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = FlexibleLocalDateTimeDeserializer.class)
     private LocalDateTime startTime;
 
     @Field("end_time")
     @NotNull(message = "End time is required")
     @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = FlexibleLocalDateTimeDeserializer.class)
     private LocalDateTime endTime;
 
     @Field("type")

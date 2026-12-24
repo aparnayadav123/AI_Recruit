@@ -50,12 +50,17 @@ public class InterviewController {
     /**
      * Transition an interview to a new status.
      * Allowed values: Scheduled | Rescheduled | Completed | Cancelled
-     *   PATCH /api/interviews/{id}/status?status=Completed
+     * Accepts either query param (?status=Completed) or JSON body ({"status":"Completed"}).
      */
     @PatchMapping("/{id}/status")
-    public ResponseEntity<Interview> updateStatus(@PathVariable String id, @RequestParam String status) {
-        Interview updated = interviewService.updateStatus(id, status);
-        if (updated == null) return ResponseEntity.notFound().build();
+    public ResponseEntity<Interview> updateStatus(
+            @PathVariable String id,
+            @RequestParam(required = false) String status,
+            @RequestBody(required = false) java.util.Map<String, String> body) {
+        String resolvedStatus = (status != null && !status.isBlank())
+                ? status
+                : (body != null ? body.get("status") : null);
+        Interview updated = interviewService.updateStatus(id, resolvedStatus);
         return ResponseEntity.ok(updated);
     }
 
