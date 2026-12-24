@@ -24,6 +24,12 @@ public class JobController {
     @Autowired
     private com.recruitai.agent.service.RediscoveryService rediscoveryService;
 
+    private static final java.util.Set<String> ALLOWED_SORT_FIELDS = java.util.Set.of(
+            "id", "title", "company", "location", "department", "employmentType",
+            "salary", "experienceLevel", "hiringManager", "industry", "remote",
+            "deadline", "status", "publishedToCareers", "postedDate", "applicants",
+            "createdAt", "updatedAt");
+
     @GetMapping
     public ResponseEntity<Page<Job>> getAllJobs(
             @RequestParam(defaultValue = "0") int page,
@@ -31,8 +37,17 @@ public class JobController {
             @RequestParam(defaultValue = "createdAt") String sortBy,
             @RequestParam(defaultValue = "desc") String sortDir) {
 
-        Sort.Direction direction = sortDir.equalsIgnoreCase("desc") ? Sort.Direction.DESC : Sort.Direction.ASC;
-        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, sortBy));
+        String field = (sortBy == null || sortBy.isBlank()) ? "createdAt" : sortBy.trim();
+        if (!ALLOWED_SORT_FIELDS.contains(field)) {
+            throw new IllegalArgumentException("Invalid sort field: " + field);
+        }
+        String dirStr = (sortDir == null || sortDir.isBlank()) ? "desc" : sortDir.trim();
+        if (!"asc".equalsIgnoreCase(dirStr) && !"desc".equalsIgnoreCase(dirStr)) {
+            throw new IllegalArgumentException("Invalid sort direction: " + dirStr + ". Allowed values: asc, desc.");
+        }
+
+        Sort.Direction direction = dirStr.equalsIgnoreCase("desc") ? Sort.Direction.DESC : Sort.Direction.ASC;
+        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, field));
 
         Page<Job> jobs = jobService.getAllJobs(pageable);
         return ResponseEntity.ok(jobs);

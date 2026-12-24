@@ -5,6 +5,8 @@ import com.recruitai.agent.entity.Job;
 import com.recruitai.agent.entity.JobApplication;
 import com.recruitai.agent.entity.JobApplication.ApplicationStatus;
 import com.recruitai.agent.entity.InterviewStage;
+import com.recruitai.agent.exception.DuplicateResourceException;
+import com.recruitai.agent.exception.ResourceNotFoundException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -51,14 +53,21 @@ public class JobApplicationService {
     private MongoTemplate mongoTemplate;
 
     public JobApplication createApplication(JobApplication application) {
+        if (application.getCandidateId() == null || application.getCandidateId().isBlank()) {
+            throw new IllegalArgumentException("candidateId is required.");
+        }
+        if (application.getJobId() == null || application.getJobId().isBlank()) {
+            throw new IllegalArgumentException("jobId is required.");
+        }
+
         // Validate candidate exists
         if (!candidateRepository.existsById(application.getCandidateId())) {
-            throw new RuntimeException("Candidate not found with id: " + application.getCandidateId());
+            throw new ResourceNotFoundException("Candidate", application.getCandidateId());
         }
 
         // Validate job exists
         if (!jobRepository.existsById(application.getJobId())) {
-            throw new RuntimeException("Job not found with id: " + application.getJobId());
+            throw new ResourceNotFoundException("Job", application.getJobId());
         }
 
         // Check if candidate has already applied for this job
@@ -66,9 +75,18 @@ public class JobApplicationService {
                 .findByCandidateIdAndJobId(application.getCandidateId(), application.getJobId());
 
         if (existingApplication.isPresent()) {
-            throw new RuntimeException("Candidate has already applied for this job");
+            throw new DuplicateResourceException("Candidate has already applied for this job");
         }
 
+        if (application.getStatus() == null) {
+            application.setStatus(ApplicationStatus.PENDING);
+        }
+        if (application.getStage() == null || application.getStage().isBlank()) {
+            application.setStage("Applied");
+        }
+        if (application.getStageDate() == null) {
+            application.setStageDate(LocalDateTime.now());
+        }
         if (application.getAppliedDate() == null) {
             application.setAppliedDate(LocalDateTime.now());
         }
@@ -233,7 +251,7 @@ public class JobApplicationService {
                     application.setRemarks(applicationDetails.getRemarks());
                     return applicationRepository.save(application);
                 })
-                .orElseThrow(() -> new RuntimeException("Application not found with id: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Application", id));
     }
 
     public JobApplication updateApplicationStatus(String id, ApplicationStatus status) {
@@ -242,12 +260,12 @@ public class JobApplicationService {
                     application.setStatus(status);
                     return applicationRepository.save(application);
                 })
-                .orElseThrow(() -> new RuntimeException("Application not found with id: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Application", id));
     }
 
     public void deleteApplication(String id) {
         if (!applicationRepository.existsById(id)) {
-            throw new RuntimeException("Application not found with id: " + id);
+            throw new ResourceNotFoundException("Application", id);
         }
         applicationRepository.deleteById(id);
     }
@@ -291,7 +309,7 @@ public class JobApplicationService {
     /** Seed the 5 canonical stages on an application if it has none yet. Idempotent. */
     public JobApplication initStages(String id) {
         JobApplication app = applicationRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Application not found with id: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Application", id));
         if (app.getStages() == null || app.getStages().isEmpty()) {
             List<InterviewStage> stages = new ArrayList<>();
             for (String name : InterviewStage.CANONICAL) {
@@ -312,7 +330,7 @@ public class JobApplicationService {
     public JobApplication recordStage(String id, String stageName, String outcome, String interviewer,
                                       Integer rating, String feedback, String notes) {
         JobApplication app = applicationRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Application not found with id: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Application", id));
         if (app.getStages() == null) {
             app.setStages(new ArrayList<>());
         }

@@ -823,31 +823,29 @@ public class CandidateService {
     }
 
     public java.util.Map<String, Long> getCandidateStatistics() {
-        Aggregation agg = Aggregation.newAggregation(
-                Aggregation.group("status").count().as("count")
-        );
-        AggregationResults<Document> results = mongoTemplate.aggregate(agg, Candidate.class, Document.class);
+        long[] counts = new long[6]; // 0:screening, 1:shortlisted, 2:interview, 3:offer, 4:hired, 5:rejected
 
-        long screening = 0;
-        long shortlisted = 0;
-        long interview = 0;
-        long offer = 0;
-        long hired = 0;
-        long rejected = 0;
-
-        for (Document doc : results.getMappedResults()) {
-            String raw = doc.get("_id") == null ? "" : doc.get("_id").toString().trim().toLowerCase();
-            long count = doc.get("count") instanceof Number n ? n.longValue() : 0L;
-            switch (raw) {
-                case "shortlisted" -> shortlisted += count;
-                case "interview" -> interview += count;
-                case "offer" -> offer += count;
-                case "hired" -> hired += count;
-                case "rejected" -> rejected += count;
-                // "new", "screening", "withdrawn", null/blank, or legacy unknown values fall into screening
-                default -> screening += count;
+        if (mongoTemplate != null) {
+            Aggregation agg = Aggregation.newAggregation(
+                    Aggregation.group("status").count().as("count")
+            );
+            AggregationResults<Document> results = mongoTemplate.aggregate(agg, Candidate.class, Document.class);
+            for (Document doc : results.getMappedResults()) {
+                long count = doc.get("count") instanceof Number n ? n.longValue() : 0L;
+                accumulateStatusCount(doc.get("_id") == null ? null : doc.get("_id").toString(), count, counts);
+            }
+        } else {
+            for (Candidate c : candidateRepository.findAll()) {
+                accumulateStatusCount(c.getStatus(), 1L, counts);
             }
         }
+
+        long screening = counts[0];
+        long shortlisted = counts[1];
+        long interview = counts[2];
+        long offer = counts[3];
+        long hired = counts[4];
+        long rejected = counts[5];
 
         long active = screening + shortlisted + interview + offer;
         long total = active + hired + rejected;
@@ -862,6 +860,19 @@ public class CandidateService {
         stats.put("hired", hired);
         stats.put("rejected", rejected);
         return stats;
+    }
+
+    private static void accumulateStatusCount(String rawStatus, long count, long[] counts) {
+        String raw = rawStatus == null ? "" : rawStatus.trim().toLowerCase();
+        switch (raw) {
+            case "shortlisted" -> counts[1] += count;
+            case "interview" -> counts[2] += count;
+            case "offer" -> counts[3] += count;
+            case "hired" -> counts[4] += count;
+            case "rejected" -> counts[5] += count;
+            // "new", "screening", "withdrawn", null/blank, or legacy unknown values fall into screening
+            default -> counts[0] += count;
+        }
     }
 
     /**

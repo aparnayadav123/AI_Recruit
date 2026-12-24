@@ -819,9 +819,9 @@ const Jobs: React.FC<JobsProps> = ({ searchQuery = '' }) => {
   // FIELD_RULES defined at module level.
 
   // Accepts Indian rupee formats with the currency prefix/suffix OPTIONAL, since the
-  // input already shows a ₹ icon: "500000-100000", "₹50,000 - ₹1,00,000", "Rs 5L - 10L",
-  // "50000-100000 INR", "₹5L - ₹10L", "5L to 10L", "$80k - $120k". Rejects invalid text.
-  const SALARY_RUPEE_PATTERN = /^\s*(?:₹|rs\.?|inr|\$)?\s*[\d,]+(?:\.\d+)?\s*[lkcr]*\s*(?:(?:[-–—]+|\bto\b)\s*(?:₹|rs\.?|inr|\$)?\s*[\d,]+(?:\.\d+)?\s*[lkcr]*)?\s*(?:inr|lpa|per\s+annum|p\.a\.?|usd)?\s*$/i;
+  // input already shows a ₹ icon: "500000-1000000", "₹50,000 - ₹1,00,000", "Rs 5L - 10L",
+  // "500000-1000000 INR", "₹5L - ₹10L", "5L to 10L". Rejects non-rupee currencies and invalid text.
+  const SALARY_RUPEE_PATTERN = /^\s*(?:₹|rs\.?|inr)?\s*\d+(?:,\d+)*(?:\.\d+)?\s*(?:crores?|cr|lakhs?|lacs?|lac|lpa|l)?\s*(?:(?:[-–—]+|\bto\b)\s*(?:₹|rs\.?|inr)?\s*\d+(?:,\d+)*(?:\.\d+)?\s*(?:crores?|cr|lakhs?|lacs?|lac|lpa|l)?\s*)?(?:inr|lpa|per\s+annum|p\.a\.?)?\s*$/i;
 
   const safeTrim = (str: unknown): string => (typeof str === 'string' ? str.trim() : '');
 

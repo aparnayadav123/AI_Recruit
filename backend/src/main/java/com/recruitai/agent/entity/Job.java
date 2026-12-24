@@ -10,6 +10,7 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.recruitai.agent.validation.ValidRupeeSalary;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,8 +50,9 @@ public class Job {
     @Field("employment_type")
     private String employmentType; // Changed to String to simplify mapping
 
+    @ValidRupeeSalary
     @Field("salary")
-    private String salary; // Changed to String to support ranges e.g. "$80k - $100k"
+    private String salary;
 
     @Field("experience_level")
     private String experienceLevel;
