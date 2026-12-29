@@ -96,6 +96,18 @@ public class ResumeEnrichmentService {
                         }
                         c.setSkills(merged);
                     }
+                    if ((c.getName() == null || c.getName().isBlank()) && ai.getName() != null && !ai.getName().isBlank()) {
+                        c.setName(ai.getName()); changed = true;
+                    }
+                    if ((c.getEmail() == null || c.getEmail().isBlank()) && ai.getEmail() != null && !ai.getEmail().isBlank()
+                            && !"NOT_FOUND".equalsIgnoreCase(ai.getEmail())) {
+                        c.setEmail(ai.getEmail()); changed = true;
+                    }
+                    if ((c.getRole() == null || c.getRole().isBlank() || "Not Matched".equalsIgnoreCase(c.getRole()))
+                            && ai.getCurrentRole() != null && !ai.getCurrentRole().isBlank()
+                            && !"NOT_FOUND".equalsIgnoreCase(ai.getCurrentRole())) {
+                        c.setRole(ai.getCurrentRole()); changed = true;
+                    }
                     if ((c.getExperience() == null || c.getExperience() == 0.0) && ai.getExperience() != null) {
                         c.setExperience(ai.getExperience()); changed = true;
                     }
@@ -115,7 +127,8 @@ public class ResumeEnrichmentService {
                         c.setReasonForChange(ai.getReasonForChange()); changed = true;
                     }
                     if ((c.getPhone() == null || c.getPhone().isBlank() || "Not Found".equalsIgnoreCase(c.getPhone()))
-                            && ai.getPhone() != null && !ai.getPhone().isBlank()) {
+                            && ai.getPhone() != null && !ai.getPhone().isBlank()
+                            && !"NOT_FOUND".equalsIgnoreCase(ai.getPhone())) {
                         c.setPhone(ai.getPhone()); changed = true;
                     }
                     if ((c.getRecentlyAppliedCompanies() == null || c.getRecentlyAppliedCompanies().isBlank()) && ai.getRecentlyAppliedCompanies() != null) {
@@ -127,12 +140,9 @@ public class ResumeEnrichmentService {
                     }
                 }
 
-                // Only assign a job if the fast path didn't already match one
+                // Only assign a jobId/fitScore if the fast path didn't already match one; never overwrite role with an unrelated job
                 if ((c.getJobId() == null || c.getJobId().isBlank()) && fJobId != null && !fJobId.isBlank()) {
                     c.setJobId(fJobId);
-                    if (c.getRole() == null || "Not Matched".equalsIgnoreCase(c.getRole()) || c.getRole().isBlank()) {
-                        c.setRole(fRole != null ? fRole : c.getRole());
-                    }
                     if (fFitScore != null) {
                         c.setFitScore(fFitScore);
                         c.setShortlisted(fFitScore >= 70);

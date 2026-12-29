@@ -60,9 +60,16 @@ public class AtsOrchestratorService {
                 com.fasterxml.jackson.databind.JsonNode parsed = objectMapper.readTree(jsonResult);
 
                 Candidate candidate = new Candidate();
-                candidate.setId("CAN-" + java.util.UUID.randomUUID().toString().substring(0, 8));
-                candidate.setName(parsed.path("name").asText("Unknown Candidate"));
-                candidate.setEmail(parsed.path("email").asText("pending-" + candidate.getId() + "@recruitai.com"));
+                String aiName = cleanJsonText(parsed, "name");
+                String aiEmail = cleanJsonText(parsed, "email");
+                String aiRole = cleanJsonText(parsed, "current_role");
+                String aiSummary = cleanJsonText(parsed, "summary");
+                String aiVisa = cleanJsonText(parsed, "visa_type");
+                String aiPhone = cleanJsonText(parsed, "phone");
+
+                if (aiName != null) candidate.setName(aiName);
+                if (aiEmail != null) candidate.setEmail(aiEmail);
+                if (aiPhone != null) candidate.setPhone(aiPhone);
 
                 // Try to extract LinkedIn URL directly from the text
                 String extractedUrl = com.recruitai.agent.service.ResumeService.extractLinkedinUrl(text);
@@ -71,24 +78,36 @@ public class AtsOrchestratorService {
                 }
 
                 java.util.List<String> skills = new java.util.ArrayList<>();
-                parsed.path("skills").forEach(s -> skills.add(s.asText()));
-                candidate.setSkills(skills);
+                parsed.path("skills").forEach(s -> {
+                    String sk = s.asText("").trim();
+                    if (!sk.isEmpty() && !"null".equalsIgnoreCase(sk)) skills.add(sk);
+                });
+                if (!skills.isEmpty()) candidate.setSkills(skills);
 
-                candidate.setExperience(parsed.path("total_experience_years").asDouble(0.0));
-                candidate.setRole(parsed.path("current_role").asText("Unknown Role"));
-                candidate.setSummary(parsed.path("summary").asText(""));
-                candidate.setVisaType(parsed.path("visa_type").asText(null));
+                java.util.List<String> education = new java.util.ArrayList<>();
+                parsed.path("education").forEach(ed -> {
+                    String val = ed.asText("").trim();
+                    if (!val.isEmpty() && !"null".equalsIgnoreCase(val)) education.add(val);
+                });
+                if (!education.isEmpty()) candidate.setEducation(education);
+
+                com.fasterxml.jackson.databind.JsonNode expNode = parsed.path("total_experience_years");
+                if (!expNode.isMissingNode() && !expNode.isNull() && expNode.isNumber()) {
+                    candidate.setExperience(expNode.asDouble());
+                }
+                if (aiRole != null) candidate.setRole(aiRole);
+                if (aiSummary != null) candidate.setSummary(aiSummary);
+                if (aiVisa != null) candidate.setVisaType(aiVisa);
                 candidate.setSource(source);
-                candidate.setCreatedAt(java.time.LocalDateTime.now());
                 candidate.setStatus("New");
 
-                // Check for existing candidate by Email first
-                java.util.Optional<Candidate> existingByEmail = candidateRepository.findByEmail(candidate.getEmail());
-                if (existingByEmail.isPresent()) {
-                    return existingByEmail.get();
+                // Match existing record cleanly without saving synthetic placeholder rows
+                if (candidate.getEmail() != null) {
+                    java.util.Optional<Candidate> existingByEmail = candidateRepository.findByEmail(candidate.getEmail());
+                    if (existingByEmail.isPresent()) {
+                        return existingByEmail.get();
+                    }
                 }
-
-                // Fallback check by LinkedIn URL if Email wasn't a match (or was dummy)
                 if (candidate.getLinkedinUrl() != null && !candidate.getLinkedinUrl().isBlank()) {
                     java.util.Optional<Candidate> existingByLinkedin = candidateRepository.findByLinkedinUrl(candidate.getLinkedinUrl());
                     if (existingByLinkedin.isPresent()) {
@@ -96,7 +115,7 @@ public class AtsOrchestratorService {
                     }
                 }
 
-                return candidateRepository.save(candidate);
+                return candidate;
             } catch (Exception e) {
                 System.err.println("[parse-profile] Gemini JSON unreadable, using deterministic fallback: " + e.getMessage());
             }
@@ -127,5 +146,18 @@ public class AtsOrchestratorService {
             System.err.println("[parse-profile] Deterministic fallback failed: " + e.getMessage());
         }
         return candidate; // intentionally not saved
+    }
+
+    private static String cleanJsonText(com.fasterxml.jackson.databind.JsonNode root, String field) {
+        if (root == null) return null;
+        com.fasterxml.jackson.databind.JsonNode node = root.path(field);
+        if (node.isMissingNode() || node.isNull()) return null;
+        String val = node.asText("").trim();
+        if (val.isEmpty() || "null".equalsIgnoreCase(val) || "N/A".equalsIgnoreCase(val)
+                || "Unknown Candidate".equalsIgnoreCase(val) || "Unknown Role".equalsIgnoreCase(val)
+                || "Not Found".equalsIgnoreCase(val) || "NOT_FOUND".equalsIgnoreCase(val)) {
+            return null;
+        }
+        return val;
     }
 }

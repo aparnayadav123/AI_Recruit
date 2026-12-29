@@ -174,24 +174,20 @@ async function saveToCRM(profileData) {
             } catch (e) {}
         }
 
-        if (!candidateId && (profileData.email || profileData.name)) {
-            const query = profileData.email && !profileData.email.startsWith('linkedin-')
-                ? profileData.email
-                : profileData.name;
+        if (!candidateId && profileData.email && !profileData.email.startsWith('linkedin-')) {
             try {
-                const searchRes = await fetchWithFallback(`/candidates/search?search=${encodeURIComponent(query)}`, {
+                const searchRes = await fetchWithFallback(`/candidates/search?search=${encodeURIComponent(profileData.email)}`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 }, 8000);
                 if (searchRes.ok) {
                     const searchResults = await searchRes.json();
                     const match = searchResults.content?.find(c =>
-                        (profileData.email && c.email && c.email.toLowerCase() === profileData.email.toLowerCase()) ||
-                        (profileData.name && c.name && c.name.toLowerCase() === profileData.name.toLowerCase())
+                        c.email && c.email.toLowerCase() === profileData.email.toLowerCase()
                     );
                     if (match) {
                         initialCandidate = match;
                         candidateId = initialCandidate.id;
-                        console.log('🔄 Found existing candidate by search:', candidateId);
+                        console.log('🔄 Found existing candidate by email:', candidateId);
                     }
                 }
             } catch (e) {
@@ -200,14 +196,27 @@ async function saveToCRM(profileData) {
         }
     }
 
-    // 3. PREPARE FINAL PAYLOAD (Merge LinkedIn Data)
+    const resolvedName = (profileData.name || initialCandidate?.name || '').trim();
+    if (!resolvedName || /^(linkedin|linkedin member|feed|home|notifications|messaging|jobs|my network)$/i.test(resolvedName)) {
+        throw new Error('Could not read a valid candidate name from this LinkedIn profile.');
+    }
+
+    const rawEmail = (profileData.email && !profileData.email.startsWith('linkedin-')) ? profileData.email.trim() : '';
+    const existingEmail = (initialCandidate?.email && !initialCandidate.email.startsWith('linkedin-')) ? initialCandidate.email.trim() : '';
+    const resolvedExperience = (profileData.totalExperienceYears !== undefined && profileData.totalExperienceYears !== null)
+        ? profileData.totalExperienceYears
+        : (profileData.experience !== undefined && profileData.experience !== null
+            ? profileData.experience
+            : (initialCandidate?.experience ?? null));
+
+    // 3. PREPARE FINAL PAYLOAD (Exact LinkedIn data only — leave unstated fields blank)
     const payload = {
         ...(initialCandidate || {}),
-        id: candidateId, 
-        name: profileData.name || initialCandidate?.name || 'LinkedIn Candidate',
-        email: profileData.email || initialCandidate?.email || `linkedin-${Math.random().toString(36).substr(2, 5)}@recruitai.com`,
+        id: candidateId,
+        name: resolvedName,
+        email: rawEmail || existingEmail || '',
         phone: profileData.phone || initialCandidate?.phone || '',
-        role: profileData.primaryRole || profileData.role || profileData.headline || initialCandidate?.role || 'Software Developer',
+        role: profileData.primaryRole || profileData.role || profileData.headline || initialCandidate?.role || '',
         company: profileData.company || initialCandidate?.company || '',
         currentOrganization: profileData.currentOrganization || profileData.company || initialCandidate?.currentOrganization || '',
         skills: (profileData.skills && profileData.skills.length > 0) ? profileData.skills : (initialCandidate?.skills || []),
@@ -216,12 +225,8 @@ async function saveToCRM(profileData) {
             : (profileData.languageSkills && profileData.languageSkills.length > 0)
                 ? profileData.languageSkills
                 : (initialCandidate?.languageSkills || []),
-        experience: (profileData.totalExperienceYears !== undefined && profileData.totalExperienceYears !== null && profileData.totalExperienceYears > 0)
-            ? profileData.totalExperienceYears
-            : (profileData.experience !== undefined && profileData.experience !== null && profileData.experience > 0
-                ? profileData.experience
-                : (initialCandidate?.experience || 0)),
-        industry: profileData.industry || initialCandidate?.industry || 'Professional Services',
+        experience: resolvedExperience,
+        industry: profileData.industry || initialCandidate?.industry || '',
         country: profileData.country || initialCandidate?.country || '',
         locality: profileData.locality || profileData.location || initialCandidate?.locality || '',
         education: (profileData.education && profileData.education.length > 0)
@@ -231,12 +236,16 @@ async function saveToCRM(profileData) {
         japaneseLanguageProficiency: profileData.japaneseLanguageProficiency || initialCandidate?.japaneseLanguageProficiency || '',
         currentSalary: profileData.currentSalary || initialCandidate?.currentSalary || '',
         salaryExpectation: profileData.salaryExpectation || initialCandidate?.salaryExpectation || '',
-        noticePeriod: profileData.noticePeriod || initialCandidate?.noticePeriod || 0,
-        relevantExperience: profileData.relevantExperience || initialCandidate?.relevantExperience || 0,
+        noticePeriod: (profileData.noticePeriod !== undefined && profileData.noticePeriod !== null && profileData.noticePeriod !== '' && Number(profileData.noticePeriod) > 0)
+            ? Number(profileData.noticePeriod)
+            : (initialCandidate?.noticePeriod ?? null),
+        relevantExperience: (profileData.relevantExperience !== undefined && profileData.relevantExperience !== null && profileData.relevantExperience !== '' && Number(profileData.relevantExperience) > 0)
+            ? Number(profileData.relevantExperience)
+            : (initialCandidate?.relevantExperience ?? null),
         visaType: profileData.visaType || initialCandidate?.visaType || '',
         summary: profileData.summary || initialCandidate?.summary || '',
         linkedinUrl: profileData.profileUrl || profileData.linkedinUrl || initialCandidate?.linkedinUrl || '',
-        hotlist: (profileData.hotlist === "true" || profileData.hotlist === true) ? "true" : "false",
+        hotlist: (profileData.hotlist === "true" || profileData.hotlist === true) ? "true" : (initialCandidate?.hotlist || ''),
         source: initialCandidate?.source || 'LinkedIn Extension',
         updatedAt: new Date().toISOString()
     };

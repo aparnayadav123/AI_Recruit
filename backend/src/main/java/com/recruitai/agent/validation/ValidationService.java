@@ -34,9 +34,9 @@ public class ValidationService {
             auditLog.addValidationError("Invalid Email: " + emailResult.getErrorMessage());
             // User request: Do NOT overwrite with NOT_FOUND if AI found something.
             // Just warn.
-            if (resume.getEmail() == null || resume.getEmail().isEmpty()) {
+            if (resume.getEmail() == null || resume.getEmail().isBlank() || "NOT_FOUND".equalsIgnoreCase(resume.getEmail())) {
                 auditLog.addMissingField("email");
-                resume.setEmail("NOT_FOUND");
+                resume.setEmail(null);
             } else {
                 logger.warn("Kept invalid email from parser: {}", resume.getEmail());
             }
@@ -48,7 +48,7 @@ public class ValidationService {
         if (!phoneResult.isValid()) {
             auditLog.addValidationError("Invalid Phone: " + phoneResult.getErrorMessage());
             auditLog.addMissingField("phone");
-            resume.setPhone("NOT_FOUND");
+            resume.setPhone(null);
             isPartial = true;
         }
 
@@ -59,9 +59,9 @@ public class ValidationService {
             isPartial = true;
         }
 
-        // 4. Validate Experience
+        // 4. Validate Experience (keep null if not stated in resume; do not invent 0.0)
         if (resume.getExperience() == null) {
-            resume.setExperience(0.0); // Default to 0 instead of null
+            auditLog.addMissingField("experience");
         }
 
         // 5. Check Confidence & Set Status

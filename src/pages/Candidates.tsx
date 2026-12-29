@@ -350,12 +350,12 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
       ? ['Candidate ID', 'Name', 'Email', 'Phone', 'Role', 'Status', 'Rejection Reason', 'Rejected By Whom', 'Rejected Date', 'Source']
       : ['Candidate ID', 'Name', 'Email', 'Phone', 'Role', 'Status', 'Experience (yrs)', 'Fit Score', 'Skills', 'Source', 'Assigned To', 'Assigned By', 'Rejected By Whom', 'Rejected Date'];
     const rows = filteredCandidates.map(c => isRejected ? [
-      formatCandidateId(c.sequenceId), c.name, c.email, c.phone || 'N/A', c.role, c.status,
+      formatCandidateId(c.sequenceId), c.name, c.email || '', c.phone && c.phone !== 'Not Found' && c.phone !== 'NOT_FOUND' ? c.phone : '', c.role || '', c.status,
       c.rejectionReason || 'Profile criteria not met', c.rejectedBy || 'Hiring Team',
-      c.rejectedDate || (c as any).updatedAt || '—', c.source || 'N/A'
+      c.rejectedDate || (c as any).updatedAt || '—', c.source || '—'
     ] : [
-      formatCandidateId(c.sequenceId), c.name, c.email, c.phone || 'N/A', c.role, c.status,
-      c.experience, c.fitScore, (c.skills || []).join('; '), c.source || 'N/A', c.assignedTo || '—', c.assignedBy || '—',
+      formatCandidateId(c.sequenceId), c.name, c.email || '', c.phone && c.phone !== 'Not Found' && c.phone !== 'NOT_FOUND' ? c.phone : '', c.role || '', c.status,
+      c.experience ?? '', c.fitScore ?? '', (c.skills || []).join('; '), c.source || '—', c.assignedTo || '—', c.assignedBy || '—',
       c.rejectedBy || '—', c.rejectedDate || '—'
     ]);
     const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -845,10 +845,12 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
                             >
                               {highlightText(candidate.name)}
                             </button>
-                            <div className="text-[10px] text-gray-600 font-medium flex items-center gap-1 mt-0.5 truncate max-w-[200px]">
-                              <Mail className="w-2.5 h-2.5 text-indigo-400 shrink-0" />
-                              <span className="truncate">{highlightText(candidate.email)}</span>
-                            </div>
+                            {candidate.email && !candidate.email.startsWith('linkedin-') && (
+                              <div className="text-[10px] text-gray-600 font-medium flex items-center gap-1 mt-0.5 truncate max-w-[200px]">
+                                <Mail className="w-2.5 h-2.5 text-indigo-400 shrink-0" />
+                                <span className="truncate">{highlightText(candidate.email)}</span>
+                              </div>
+                            )}
                             {cleanPhone && (
                               <div className="text-[10px] text-gray-600 font-medium flex items-center gap-1 mt-0.5">
                                 <Phone className="w-2.5 h-2.5 text-indigo-400 shrink-0" /> {cleanPhone}
@@ -859,9 +861,13 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
                       </td>
 
                       <td className="px-3 py-2.5 align-top pt-3">
-                        <div className="text-[11px] font-bold text-gray-900 bg-gray-50 px-2 py-1 rounded border border-slate-300 inline-block leading-none w-fit max-w-[180px] truncate" title={candidate.role}>
-                          {highlightText(candidate.role)}
-                        </div>
+                        {candidate.role ? (
+                          <div className="text-[11px] font-bold text-gray-900 bg-gray-50 px-2 py-1 rounded border border-slate-300 inline-block leading-none w-fit max-w-[180px] truncate" title={candidate.role}>
+                            {highlightText(candidate.role)}
+                          </div>
+                        ) : (
+                          <span className="text-[10px] text-gray-400 font-bold">—</span>
+                        )}
                       </td>
 
                       {isRejectedView ? (
@@ -895,7 +901,7 @@ const Candidates: React.FC<CandidatesProps> = ({ searchQuery = '' }) => {
                       ) : (
                         <>
                           <td className="px-3 py-2.5 text-[11px] font-bold text-gray-700 whitespace-nowrap align-top pt-3">
-                            {candidate.experience || 0}y
+                            {candidate.experience !== null && candidate.experience !== undefined ? `${candidate.experience}y` : '—'}
                           </td>
 
                           <td className="px-3 py-2.5 align-top pt-3">

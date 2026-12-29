@@ -14,11 +14,10 @@ public class CandidateDto {
 
     @NotBlank(message = "Name is required. / Name must not exceed 100 characters")
     @Size(max = 100, message = "Name is required. / Name must not exceed 100 characters")
-    @Pattern(regexp = "^[A-Za-z\\s.'-]+$", message = "Name is required. / Name must not exceed 100 characters")
+    @Pattern(regexp = "^[\\p{L}\\s.'-]+$", message = "Name is required. / Name must not exceed 100 characters")
     private String name;
 
     @Email(message = "Email should be valid")
-    @NotBlank(message = "Email is required")
     @Pattern(regexp = "^$|^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}$", message = "Email should be valid")
     private String email;
 

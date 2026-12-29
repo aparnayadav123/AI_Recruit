@@ -136,6 +136,10 @@ public class CandidateController {
     // ---------------- CREATE ----------------
     @PostMapping
     public ResponseEntity<?> createCandidate(@Valid @RequestBody CandidateDto candidateDto) {
+        boolean hasLinkedin = candidateDto.getLinkedinUrl() != null && !candidateDto.getLinkedinUrl().isBlank();
+        if (!hasLinkedin && (candidateDto.getEmail() == null || candidateDto.getEmail().isBlank())) {
+            throw new IllegalArgumentException("Email is required");
+        }
         validatePhone(candidateDto.getPhone());
 
         log.debug("Received request to create candidate: {}", candidateDto.getName());
@@ -244,6 +248,17 @@ public class CandidateController {
     public ResponseEntity<?> updateCandidate(
             @PathVariable String id,
             @Valid @RequestBody CandidateDto candidateDto) {
+        if (candidateDto.getEmail() == null || candidateDto.getEmail().isBlank()) {
+            boolean hasLinkedin = candidateDto.getLinkedinUrl() != null && !candidateDto.getLinkedinUrl().isBlank();
+            if (!hasLinkedin) {
+                Candidate existing = candidateService.getCandidateById(id).orElse(null);
+                boolean existingHasLinkedin = existing != null
+                        && existing.getLinkedinUrl() != null && !existing.getLinkedinUrl().isBlank();
+                if (!existingHasLinkedin) {
+                    throw new IllegalArgumentException("Email is required");
+                }
+            }
+        }
         validatePhone(candidateDto.getPhone());
 
         Candidate updatedCandidate = candidateService.updateCandidate(id, convertToEntity(candidateDto));
@@ -376,7 +391,7 @@ public class CandidateController {
         Candidate candidate = new Candidate();
         candidate.setId(dto.getId());
         candidate.setName(dto.getName());
-        candidate.setEmail(dto.getEmail());
+        candidate.setEmail(dto.getEmail() != null && !dto.getEmail().isBlank() ? dto.getEmail().trim() : null);
         candidate.setRole(dto.getRole());
         candidate.setSkills(dto.getSkills());
         candidate.setExperience(dto.getExperience());

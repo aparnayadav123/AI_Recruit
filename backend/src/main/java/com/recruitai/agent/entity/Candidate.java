@@ -25,12 +25,11 @@ public class Candidate {
 
     @NotBlank(message = "Name is required. / Name must not exceed 100 characters")
     @Size(max = 100, message = "Name is required. / Name must not exceed 100 characters")
-    @Pattern(regexp = "^[A-Za-z\\s.'-]+$", message = "Name is required. / Name must not exceed 100 characters")
+    @Pattern(regexp = "^[\\p{L}\\s.'-]+$", message = "Name is required. / Name must not exceed 100 characters")
     @Field("name")
     private String name;
 
     @Email(message = "Email should be valid")
-    @NotBlank(message = "Email is required")
     @Field("email")
     private String email;
 

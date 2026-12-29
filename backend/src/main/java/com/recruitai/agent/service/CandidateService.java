@@ -147,8 +147,8 @@ public class CandidateService {
 
         Candidate created;
         synchronized (CREATE_LOCK) {
-            // STRICT DUPLICATE CHECK: Global Email Uniqueness
-            if (candidateRepository.existsByEmail(candidate.getEmail())) {
+            // STRICT DUPLICATE CHECK: Global Email Uniqueness (only when email is provided)
+            if (isFilled(candidate.getEmail()) && candidateRepository.existsByEmail(candidate.getEmail())) {
                 throw new com.recruitai.agent.exception.DuplicateResourceException(
                         "Candidate with email " + candidate.getEmail() + " already exists in the system.");
             }
@@ -560,10 +560,12 @@ public class CandidateService {
         return candidateRepository.findById(id)
                 .map(candidate -> {
 
-                    if (!candidate.getEmail().equals(candidateDetails.getEmail())
-                            && candidateRepository.existsByEmail(candidateDetails.getEmail())) {
+                    String incomingEmail = candidateDetails.getEmail();
+                    if (isFilled(incomingEmail)
+                            && !incomingEmail.equals(candidate.getEmail())
+                            && candidateRepository.existsByEmail(incomingEmail)) {
                         throw new com.recruitai.agent.exception.DuplicateResourceException(
-                                "Candidate with email " + candidateDetails.getEmail() + " already exists");
+                                "Candidate with email " + incomingEmail + " already exists");
                     }
 
                     candidate.setName(candidateDetails.getName());

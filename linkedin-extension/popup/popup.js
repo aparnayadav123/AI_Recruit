@@ -551,7 +551,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (m && isValid(m[1].trim())) return m[1].trim();
             }
 
-            return 'Business Development Executive';
+            return '';
         }
 
         // Helper: Extract contact fields from any modal element
@@ -670,15 +670,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch (_) {}
 
         // 2. Name from DOM
-        if (!data.name) {
+        const isGenericNavName = (n) => !n || n.trim().length < 2 || /^(linkedin|linkedin member|feed|home|notifications|messaging|jobs|my network|recruitai)$/i.test(n.trim());
+        if (!data.name || isGenericNavName(data.name)) {
             const nameEl = document.querySelector('h1.text-heading-xlarge, .pv-top-card-layout__title, h1.v-align-middle, .pv-text-details__left-panel h1, main h1');
-            if (nameEl && nameEl.innerText && nameEl.innerText.trim().length > 1) {
-                data.name = nameEl.innerText.replace(/[\(\[\（\【][^\)\]\）\】]*[\)\]\）\】]/g, ' ').replace(/\s+/g, ' ').trim();
+            if (nameEl && nameEl.innerText) {
+                const cleanedName = nameEl.innerText.replace(/[\(\[\（\【][^\)\]\）\】]*[\)\]\）\】]/g, ' ').replace(/\s+/g, ' ').trim();
+                if (!isGenericNavName(cleanedName)) data.name = cleanedName;
             }
         }
-        if (!data.name) {
+        if (!data.name || isGenericNavName(data.name)) {
             const t = (document.title || '').split('|')[0].replace('LinkedIn', '').replace(/^\(\d+\)\s*/, '').replace(/[\(\[\（\【][^\)\]\）\】]*[\)\]\）\】]/g, ' ').trim();
-            if (t.length > 1) data.name = t;
+            if (!isGenericNavName(t)) data.name = t;
+            else data.name = '';
         }
 
         // 3. Top Card Headline from DOM (Targeted selectors with candidate name rejection)
@@ -870,41 +873,48 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
 
-        // Global check for mailto links & email regex
+        // Scoped check for mailto links & email regex (Contact Info modal + top card + #about only; never whole body)
+        const scopedContactRoot = document.querySelector('#artdeco-modal-outlet, [role="dialog"], .pv-contact-info');
+        const aboutSectionNode = document.querySelector('#about')?.closest('section');
         if (!data.email) {
-            const mailto = document.querySelector('a[href^="mailto:"]');
-            if (mailto) {
-                const m = (mailto.getAttribute('href') || mailto.innerText || '').replace(/^mailto:/i, '').split('?')[0].trim();
-                if (m.includes('@') && !isGenericEmail(m)) data.email = m;
+            for (const root of [scopedContactRoot, aboutSectionNode, document.querySelector('.pv-text-details__left-panel')].filter(Boolean)) {
+                const mailto = root.querySelector('a[href^="mailto:"]');
+                if (mailto) {
+                    const m = (mailto.getAttribute('href') || mailto.innerText || '').replace(/^mailto:/i, '').split('?')[0].trim();
+                    if (m.includes('@') && !isGenericEmail(m)) { data.email = m; break; }
+                }
             }
         }
         if (!data.email) {
-            const allTxt = (document.querySelector('#artdeco-modal-outlet')?.innerText || '') + '\n' + (document.body.innerText || '');
-            const mMatch = allTxt.match(/[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+\.[a-zA-Z0-9-]{2,}/g) || [];
+            const scopedEmailTxt = ((scopedContactRoot?.innerText || '') + '\n' + (aboutSectionNode?.innerText || '')).trim();
+            const mMatch = scopedEmailTxt.match(/[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+\.[a-zA-Z0-9-]{2,}/g) || [];
             for (const m of mMatch) {
                 if (!isGenericEmail(m)) { data.email = m.trim(); break; }
             }
         }
 
-        // 8. Phone extraction check
+        // 8. Phone extraction check (Contact Info modal + #about only)
         if (!data.phone) {
-            const tel = document.querySelector('a[href^="tel:"]');
-            if (tel) {
-                const p = (tel.getAttribute('href') || tel.innerText || '').replace(/^tel:/i, '').replace(/\s*\([^)]*\)/g, '').trim();
-                if (p.replace(/\D/g, '').length >= 7) data.phone = p;
+            for (const root of [scopedContactRoot, aboutSectionNode].filter(Boolean)) {
+                const tel = root.querySelector('a[href^="tel:"]');
+                if (tel) {
+                    const p = (tel.getAttribute('href') || tel.innerText || '').replace(/^tel:/i, '').replace(/\s*\([^)]*\)/g, '').trim();
+                    if (p.replace(/\D/g, '').length >= 7) { data.phone = p; break; }
+                }
             }
         }
-        if (!data.phone) {
-            const allTxt = document.body.innerText || '';
-            const m10 = allTxt.match(/\b(?:\+?91[\s-]?)?[6-9]\d{9}\b/);
-            if (m10) data.phone = m10[0].replace(/^\+91[\s-]*/, '').trim();
+        if (!data.phone && aboutSectionNode) {
+            const aboutPhoneMatch = (aboutSectionNode.innerText || '').match(/(?:phone|mobile|cell|contact|whatsapp|tel)[^\d+]{0,12}(\+?\d[\d\s().-]{8,16}\d)/i);
+            if (aboutPhoneMatch) data.phone = aboutPhoneMatch[1].trim();
         }
 
-        // 9. Experience Duration Parsing (Multi-Layered Universal Extraction)
+        // 9. Experience Duration Parsing (Scoped strictly to Headline, About & Experience section — never sidebar/ads)
         let totalMonths = 0;
-        const allPageText = document.body.innerText || '';
+        const expTextScoped = (expSection?.innerText || '');
+        const aboutTextScoped = (aboutSectionNode?.innerText || '');
+        const scopedExpHeaderTxt = [data.rawHeadline || '', aboutTextScoped, expTextScoped].filter(Boolean).join('\n');
 
-        // Layer 1: Check Explicit Mention in About / Headline / Summary
+        // Layer 1: Check Explicit Mention in Headline / About / Experience ONLY
         const explicitExpPatterns = [
             /(?:overall|total|have|having|with)?\s*(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?)\s*(?:of\s*)?(?:total\s*)?(?:experience|exp|in\s+software|as\s+a\s+\w+)/i,
             /(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?)\s*(?:of\s*)?experience/i,
@@ -912,7 +922,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             /\b(\d+(?:\.\d+)?)\+?\s*(?:yrs?|years?)\s+exp\b/i
         ];
         for (const pat of explicitExpPatterns) {
-            const m = allPageText.match(pat);
+            const m = scopedExpHeaderTxt.match(pat);
             if (m && parseFloat(m[1]) > 0 && parseFloat(m[1]) <= 40) {
                 const expMonths = Math.round(parseFloat(m[1]) * 12);
                 totalMonths = Math.max(totalMonths, expMonths);
@@ -924,27 +934,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             totalMonths = Math.max(totalMonths, expSectionMonths);
         }
 
-        // Layer 3: Sliced lines starting from any heading containing "experience"
-        const lines = allPageText.split('\n').map(l => l.trim()).filter(Boolean);
-        const expIdx = lines.findIndex(l => /^(?:work\s+)?experience(?:\s*[\(\[\·•\d]|$)/i.test(l) || /^experience$/i.test(l));
-        if (expIdx >= 0) {
-            const expLines = [];
-            for (let i = expIdx + 1; i < lines.length && i < expIdx + 120; i++) {
-                if (/^(?:Education|Licenses\s*(?:&|and)?\s*certifications|Certifications|Volunteer\s*experience|Publications|Projects|Honors\s*(?:&|and)?\s*awards|Recommendations|Courses|Test\s*scores|Organizations|Interests|Causes)\s*$/i.test(lines[i])) break;
-                expLines.push(lines[i]);
-            }
-            const block = expLines.join('\n');
-            const months = calculateTotalExperienceFromBlock(block);
+        // Layer 3: Re-parse scoped Experience section text if expSectionMonths was 0
+        if (totalMonths === 0 && expTextScoped) {
+            const months = calculateTotalExperienceFromBlock(expTextScoped);
             if (months > 0) totalMonths = Math.max(totalMonths, months);
         }
 
-        // Layer 4: Global scan across all lines (excluding education blocks)
-        if (totalMonths === 0) {
-            const months = calculateTotalExperienceFromBlock(allPageText);
-            if (months > 0) totalMonths = months;
-        }
-
-        // Layer 5: Fallback to earliest career year span
+        // Layer 4: Earliest career year span within candidate's OWN Experience section
         if (earliestCareerYear < 9999 && earliestCareerYear <= currentYear) {
             const spanMonths = ((currentYear - earliestCareerYear) * 12) + (currentMonth - earliestCareerMonth) + 1;
             if (spanMonths > 0 && spanMonths <= 480) {
@@ -954,10 +950,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
 
-        data.totalExperienceYears = totalMonths > 0 ? parseFloat((totalMonths / 12).toFixed(1)) : 0;
+        data.totalExperienceYears = totalMonths > 0 ? parseFloat((totalMonths / 12).toFixed(1)) : null;
         data.experience = data.totalExperienceYears;
 
-        // 10. Skills Extractor
+        // 10. Skills Extractor (Strictly scoped to Skills section, Headline, About & Experience — never sidebar recommendations)
         const skillsSection = document.querySelector('#skills')?.closest('section');
         if (skillsSection) {
             const items = skillsSection.querySelectorAll('li, div[data-view-name="profile-component-entity"]');
@@ -971,10 +967,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         const masterSkills = ['HTML','CSS','JavaScript','TypeScript','React','React.js','Next.js','Vue','Angular','Redux','Tailwind CSS','Java','Spring','Spring Boot','Hibernate','Python','Django','Flask','FastAPI','Node.js','Express','Go','Golang','Rust','C#','.NET','C++','C','PHP','SQL','MySQL','PostgreSQL','MongoDB','Redis','Oracle','Cassandra','DynamoDB','Elasticsearch','Kafka','RabbitMQ','AWS','Azure','GCP','Docker','Kubernetes','Git','GitHub','Linux','AI','Machine Learning','Deep Learning','OpenAI','Japanese','JLPT N1','JLPT N2','JLPT N3','JLPT N4','JLPT N5'];
-        const pageLower = (document.body.innerText || '').toLowerCase();
+        const scopedSkillTextLower = [data.rawHeadline || '', aboutTextScoped, expTextScoped, skillsSection?.innerText || ''].join(' ').toLowerCase();
         masterSkills.forEach(sk => {
             const reg = new RegExp(`\\b${sk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-            if (reg.test(pageLower) && !data.skills.some(s => s.toLowerCase() === sk.toLowerCase())) {
+            if (reg.test(scopedSkillTextLower) && !data.skills.some(s => s.toLowerCase() === sk.toLowerCase())) {
                 data.skills.push(sk);
             }
         });
@@ -983,16 +979,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         // 11. About
         const aboutEl = document.querySelector('#about')?.closest('section');
         if (aboutEl) {
-            data.about = (aboutEl.innerText || '').replace(/…see more|see less/gi, '').trim();
+            data.about = (aboutEl.innerText || '').replace(/^about\s*\n?/i, '').replace(/…see more|see less/gi, '').trim();
             data.summary = data.about;
         }
 
-        // 12. Clean Dynamic Role Assignment (DOM Headline + Experience Title Priority)
+        // 12. Clean Dynamic Role Assignment (DOM Headline + Experience Title Priority; empty if not stated)
         let primaryRoleCandidate = extractCleanRole(data.rawHeadline || '', data.about, [], data.name);
         if (isInvalidHeadline(primaryRoleCandidate, data.name)) primaryRoleCandidate = '';
-        if (expRoleTitle && (!primaryRoleCandidate || primaryRoleCandidate === 'Software Engineer' || primaryRoleCandidate === 'Software Developer')) {
+        if (expRoleTitle && !primaryRoleCandidate) {
             const cleanExp = extractCleanRole(expRoleTitle, '', [], data.name);
-            if (cleanExp && cleanExp.length > 2 && !isInvalidHeadline(cleanExp, data.name) && cleanExp !== 'Software Engineer') {
+            if (cleanExp && cleanExp.length > 2 && !isInvalidHeadline(cleanExp, data.name)) {
                 primaryRoleCandidate = cleanExp;
             } else if (expRoleTitle.length > 2 && !/full-time|part-time|contract/i.test(expRoleTitle) && !isInvalidHeadline(expRoleTitle, data.name)) {
                 primaryRoleCandidate = expRoleTitle;
@@ -1002,7 +998,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             primaryRoleCandidate = jsonLdRole;
         }
 
-        data.primaryRole = primaryRoleCandidate || 'Business Development Executive';
+        data.primaryRole = primaryRoleCandidate || '';
         data.role = data.primaryRole;
         data.headline = data.primaryRole;
 
@@ -1123,16 +1119,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
 
-        // If still no ID, check by name
-        if (!existingId && profileData.name) {
+        // If still no ID, match only by real email (never by name alone)
+        const realProfileEmail = (profileData.email && !profileData.email.startsWith('linkedin-')) ? profileData.email : '';
+        if (!existingId && realProfileEmail) {
             try {
-                const searchRes = await fetch(`${apiBase}/candidates/search?search=${encodeURIComponent(profileData.name)}`, {
+                const searchRes = await fetch(`${apiBase}/candidates/search?search=${encodeURIComponent(realProfileEmail)}`, {
                     headers: token ? { 'Authorization': `Bearer ${token}` } : {}
                 });
                 if (searchRes.ok) {
                     const searchResults = await searchRes.json();
                     const match = searchResults.content?.find(c =>
-                        (profileData.name && c.name && c.name.toLowerCase() === profileData.name.toLowerCase())
+                        c.email && c.email.toLowerCase() === realProfileEmail.toLowerCase()
                     );
                     if (match && match.id) {
                         existingId = match.id;
@@ -1142,30 +1139,41 @@ document.addEventListener('DOMContentLoaded', async () => {
             } catch (e) {}
         }
 
+        const cleanName = (profileData.name || '').trim();
+        if (!cleanName || /^(linkedin|linkedin member|feed|home|notifications|messaging|jobs|my network)$/i.test(cleanName)) {
+            throw new Error('Could not extract a valid candidate name from this LinkedIn profile.');
+        }
+
         const isUpdate = !!existingId;
         const targetUrl = isUpdate
             ? `${apiBase}/candidates/${existingId}`
             : `${apiBase}/candidates`;
 
-        const finalEmail = (profileData.email && profileData.email.includes('@'))
-            ? profileData.email
-            : (existingEmail && existingEmail.includes('@'))
+        const finalEmail = (realProfileEmail && realProfileEmail.includes('@'))
+            ? realProfileEmail
+            : (existingEmail && existingEmail.includes('@') && !existingEmail.startsWith('linkedin-'))
                 ? existingEmail
-                : `linkedin-${Math.random().toString(36).substr(2, 5)}@recruitai.com`;
+                : '';
+
+        const finalExperience = (profileData.totalExperienceYears !== undefined && profileData.totalExperienceYears !== null)
+            ? profileData.totalExperienceYears
+            : (profileData.experience !== undefined && profileData.experience !== null ? profileData.experience : null);
 
         const payload = {
             id: existingId || undefined,
-            name: profileData.name || 'LinkedIn Candidate',
+            name: cleanName,
             email: finalEmail,
             phone: profileData.phone || '',
-            role: profileData.primaryRole || profileData.role || profileData.headline || 'Software Developer',
+            role: profileData.primaryRole || profileData.role || profileData.headline || '',
             company: profileData.company || profileData.currentOrganization || '',
             currentOrganization: profileData.currentOrganization || profileData.company || '',
             skills: profileData.skills || [],
             languageSkills: profileData.languages || profileData.languageSkills || [],
-            experience: (profileData.totalExperienceYears !== undefined && profileData.totalExperienceYears !== null) ? profileData.totalExperienceYears : (profileData.experience || 0),
+            education: profileData.education || [],
+            experience: finalExperience,
             locality: profileData.locality || profileData.location || '',
             country: profileData.country || '',
+            summary: profileData.summary || profileData.about || '',
             linkedinUrl: lnUrl,
             source: 'LinkedIn Extension'
         };

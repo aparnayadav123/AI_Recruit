@@ -107,9 +107,14 @@ public class ResumeParserAgent {
         }
 
         // Current Role
-        if ((parsed.getCurrentRole() == null || "NOT_FOUND".equals(parsed.getCurrentRole()))
-                && aiNode.has("current_role")) {
-            parsed.setCurrentRole(aiNode.get("current_role").asText(null));
+        if ((parsed.getCurrentRole() == null || parsed.getCurrentRole().isBlank() || "NOT_FOUND".equals(parsed.getCurrentRole()))
+                && aiNode.has("current_role") && !aiNode.get("current_role").isNull()) {
+            String aiRole = aiNode.get("current_role").asText("").trim();
+            if (!aiRole.isEmpty() && !"null".equalsIgnoreCase(aiRole)
+                    && !"Unknown Role".equalsIgnoreCase(aiRole) && !"Not Found".equalsIgnoreCase(aiRole)
+                    && !"N/A".equalsIgnoreCase(aiRole)) {
+                parsed.setCurrentRole(aiRole);
+            }
         }
 
         // Education
@@ -127,9 +132,11 @@ public class ResumeParserAgent {
             }
         }
 
-        // Experience
+        // Experience (only overwrite if AI actually returned a non-null number)
         if ((parsed.getExperience() == null || parsed.getExperience() == 0.0)
-                && aiNode.has("total_experience_years")) {
+                && aiNode.has("total_experience_years")
+                && !aiNode.get("total_experience_years").isNull()
+                && aiNode.get("total_experience_years").isNumber()) {
             parsed.setExperience(aiNode.get("total_experience_years").asDouble());
         }
 

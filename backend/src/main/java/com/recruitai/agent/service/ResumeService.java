@@ -92,7 +92,9 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
                 .filter(c -> c.getName() == null
                         || c.getName().contains("NOT_FOUND")
                         || "Unknown Candidate".equalsIgnoreCase(c.getName())
-                        || (c.getEmail() == null || c.getEmail().contains("placeholder")))
+                        || ((c.getEmail() == null || c.getEmail().isBlank())
+                            && (c.getLinkedinUrl() == null || c.getLinkedinUrl().isBlank()))
+                        || (c.getEmail() != null && c.getEmail().contains("placeholder")))
                 .collect(java.util.stream.Collectors.toList());
 
         if (!invalidCandidates.isEmpty()) {
@@ -254,22 +256,15 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
             }
         }
 
-        // 3. JOB MATCHING & ROLE ASSIGNMENT (Determined before creating/loading
-        // candidate)
-        String lookupEmail = (parsed.getEmail() != null) ? parsed.getEmail()
-                : "pending-" + resume.getId() + "@placeholder.com";
-        String candidateName = parsed.getName();
-        if (candidateName == null || candidateName.trim().isEmpty()) {
-            String safeName = (file.getOriginalFilename() != null) ? file.getOriginalFilename() : "Unknown_Resume";
-            if (safeName.contains("."))
-                safeName = safeName.substring(0, safeName.lastIndexOf('.'));
-            candidateName = safeName.replace("_", " ").replace("-", " ");
-        }
+        // 3. JOB MATCHING & ROLE PRESERVATION (Use only stated resume/profile info; never invent fake email/name/phone/role)
+        String candidateName = (parsed.getName() != null && !parsed.getName().isBlank()) ? parsed.getName().trim() : null;
+        String lookupEmail = (parsed.getEmail() != null && !parsed.getEmail().isBlank()) ? parsed.getEmail().trim() : null;
 
-        // Create a temporary candidate to run matching logic
+        // Create a temporary candidate to run fit-score matching logic without overwriting stated role
         Candidate tempMatch = new Candidate();
         tempMatch.setName(candidateName);
         tempMatch.setEmail(lookupEmail);
+        tempMatch.setRole(parsed.getCurrentRole());
         tempMatch.setSkills(parsed.getSkills());
         tempMatch.setExperience(parsed.getExperience());
 
@@ -284,18 +279,12 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         }
 
         // 4. GET OR CREATE CANDIDATE
-        // If a row already exists for this email, the 6-month cool-down check
-        // above has already confirmed the previous application is older than
-        // 6 months, so we recycle the same row (preserves CANxxx) and just
-        // point it at the new job. Otherwise create fresh.
-        String assignedJobId = tempMatch.getJobId();
-        Candidate candidate = (parsed.getEmail() != null)
+        Candidate candidate = (lookupEmail != null)
                 ? existingByEmail.orElse(null)
                 : null;
 
         if (candidate != null) {
-            logger.info("Updating existing application for {} - Job: {}", lookupEmail, assignedJobId);
-            // Re-uploading for SAME JOB: Reset status to New
+            logger.info("Updating existing application for {} - Job: {}", lookupEmail, tempMatch.getJobId());
             candidate.setStatus("New");
             candidate.setInterviewDate(null);
             candidate.setInterviewTime(null);
@@ -303,22 +292,24 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
             candidate.setInterviewNotes(null);
             candidate.setInterviewMeetingLink(null);
         } else {
-            logger.info("Creating new application record for {} - Job: {}", lookupEmail, assignedJobId);
+            logger.info("Creating new application record for {} - Job: {}", lookupEmail, tempMatch.getJobId());
             candidate = new Candidate();
             candidate.setId("CAN-" + UUID.randomUUID().toString().substring(0, 8));
             candidate.setCreatedAt(LocalDateTime.now());
             candidate.setStatus("New");
-            // Smallest unused number → consecutive, gap-free IDs (reclaims freed slots).
             candidate.setSequenceId(sequenceService.nextConsecutiveSeq());
         }
 
-        // Apply metadata and matched data
+        // Apply only stated metadata from the resume — leave unstated fields null/blank
         candidate.setName(candidateName);
-        candidate.setEmail(parsed.getEmail() != null ? parsed.getEmail() : lookupEmail);
+        candidate.setEmail(lookupEmail);
         candidate.setSkills(parsed.getSkills());
         candidate.setExperience(parsed.getExperience());
         candidate.setEducation(parsed.getEducation());
-        candidate.setPhone((parsed.getPhone() != null && !parsed.getPhone().isBlank()) ? parsed.getPhone() : "Not Found");
+        candidate.setPhone((parsed.getPhone() != null && !parsed.getPhone().isBlank() && !"NOT_FOUND".equalsIgnoreCase(parsed.getPhone()))
+                ? parsed.getPhone().trim() : null);
+        candidate.setRole((parsed.getCurrentRole() != null && !parsed.getCurrentRole().isBlank() && !"NOT_FOUND".equalsIgnoreCase(parsed.getCurrentRole()))
+                ? parsed.getCurrentRole().trim() : null);
         candidate.setSource(source);
         candidate.setResumeId(resume.getId());
         candidate.setUpdatedAt(LocalDateTime.now());
@@ -337,15 +328,14 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
             candidate.setUploadedBy(assignedBy);
         }
 
-        // Copy match results from tempMatch
+        // Copy job fit results without overwriting candidate's stated role
         candidate.setJobId(tempMatch.getJobId());
-        candidate.setRole(tempMatch.getRole());
         candidate.setFitScore(tempMatch.getFitScore());
         candidate.setMatchReason(tempMatch.getMatchReason());
         if (tempMatch.getJobId() != null) {
             candidate.setJobAssignedBy("AI");
         }
-        candidate.setShortlisted(candidate.getFitScore() >= 70);
+        candidate.setShortlisted(candidate.getFitScore() != null && candidate.getFitScore() >= 70);
 
         if (parsed.getConfidenceScore() != null) {
             candidate.setConfidenceScore("HIGH".equals(parsed.getConfidenceScore()) ? 90.0 : 40.0);
@@ -567,10 +557,6 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
             com.recruitai.agent.entity.Job best = fitScoreService.findBestJobMatch(candidate, openJobs);
             if (best != null) {
                 candidate.setJobId(best.getId());
-                if (candidate.getRole() == null || candidate.getRole().isBlank()
-                        || "Not Matched".equalsIgnoreCase(candidate.getRole())) {
-                    candidate.setRole(best.getTitle());
-                }
                 if (candidate.getJobAssignedBy() == null || candidate.getJobAssignedBy().isBlank()) {
                     candidate.setJobAssignedBy("Auto-Match");
                 }
@@ -666,14 +652,11 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
 
         if (bestJob != null) {
             candidate.setJobId(bestJob.getId());
-            candidate.setRole(bestJob.getTitle());
             candidate.setFitScore(bestScore);
             candidate.setMatchReason("Verified Match: " + bestJob.getTitle() + " (Requirement coverage Score)");
             logger.info("Deterministic match found: {} ({}%)", bestJob.getTitle(), bestScore);
         } else {
-            if ("Not Matched".equalsIgnoreCase(candidate.getRole()) || candidate.getRole() == null
-                    || candidate.getFitScore() < 30) {
-                candidate.setRole("Not Matched");
+            if (candidate.getFitScore() == null || candidate.getFitScore() < 30) {
                 candidate.setFitScore(0);
                 candidate.setJobId(null);
                 candidate.setMatchReason("No suitable job match found after verification.");
@@ -818,13 +801,19 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
                     educationList.add(trimmed);
                 }
             }
-        } else if (parsed.getEducation() != null) {
-            educationList.addAll(parsed.getEducation());
+        }
+        if (parsed.getEducation() != null) {
+            for (String parsedEdu : parsed.getEducation()) {
+                if (parsedEdu != null && !parsedEdu.isBlank()
+                        && educationList.stream().noneMatch(e -> e.equalsIgnoreCase(parsedEdu.trim()))) {
+                    educationList.add(parsedEdu.trim());
+                }
+            }
         }
 
         Double parsedYears = null;
         if (experienceText != null && !experienceText.isBlank()) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(experienceText);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:years?|yrs?|$)").matcher(experienceText.trim());
             if (m.find()) {
                 try {
                     double val = Double.parseDouble(m.group(1));
@@ -835,10 +824,10 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
             }
         }
         if (parsedYears == null) {
-            parsedYears = parsed.getExperience() != null ? parsed.getExperience() : 0.0;
+            parsedYears = parsed.getExperience();
         }
 
-        String normalizedPhone = "Not Found";
+        String normalizedPhone = null;
         if (phone != null && !phone.isBlank()) {
             String digits = phone.replaceAll("[^0-9]", "");
             if (digits.length() == 10) {
@@ -848,8 +837,8 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
             } else {
                 normalizedPhone = phone.trim();
             }
-        } else if (parsed.getPhone() != null && !parsed.getPhone().isBlank()) {
-            normalizedPhone = parsed.getPhone();
+        } else if (parsed.getPhone() != null && !parsed.getPhone().isBlank() && !"NOT_FOUND".equalsIgnoreCase(parsed.getPhone())) {
+            normalizedPhone = parsed.getPhone().trim();
         }
 
         if (candidate == null) {
@@ -888,7 +877,9 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         }
 
         String cleanPosition = position != null ? position.trim() : "";
-        candidate.setRole(!cleanPosition.isEmpty() ? cleanPosition : "General Applicant");
+        String statedRole = !cleanPosition.isEmpty() ? cleanPosition
+                : (parsed.getCurrentRole() != null && !parsed.getCurrentRole().isBlank() ? parsed.getCurrentRole().trim() : null);
+        candidate.setRole(statedRole);
         candidate.setJobAssignedBy("OryFolks Form");
 
         List<com.recruitai.agent.entity.Job> projectedJobs = loadProjectedJobs();
@@ -912,9 +903,6 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
         }
         if (matchedJob != null) {
             candidate.setJobId(matchedJob.getId());
-            if (cleanPosition.isEmpty()) {
-                candidate.setRole(matchedJob.getTitle());
-            }
             int fit = fitScoreService.calculateFitScore(candidate, matchedJob);
             candidate.setFitScore(fit);
             candidate.setMatchReason("Applied via " + resolvedSource + " • Matched to " + matchedJob.getTitle());
@@ -939,7 +927,9 @@ public class ResumeService implements org.springframework.beans.factory.Initiali
             try {
                 com.recruitai.agent.entity.Notification n = new com.recruitai.agent.entity.Notification(
                         "New Application",
-                        saved.getName() + " applied for " + saved.getRole() + " via " + resolvedSource,
+                        saved.getName() + " applied"
+                                + (saved.getRole() != null && !saved.getRole().isBlank() ? " for " + saved.getRole() : "")
+                                + " via " + resolvedSource,
                         com.recruitai.agent.entity.Notification.CATEGORY_CANDIDATE,
                         saved.getName(),
                         "INFO");

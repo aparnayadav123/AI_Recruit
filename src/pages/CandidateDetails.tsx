@@ -900,7 +900,7 @@ const CandidateDetails: React.FC = () => {
                         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                             <div className="flex items-center gap-2 group">
                                 <Phone size={15} className="text-slate-500 group-hover:text-blue-500 transition-colors" />
-                                <span className="text-blue-600 cursor-pointer">{candidate.phone || 'N/A'}</span>
+                                <span className="text-blue-600 cursor-pointer">{(candidate.phone && candidate.phone !== 'Not Found' && candidate.phone !== 'NOT_FOUND') ? candidate.phone : '—'}</span>
                                 <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                                     <ExternalLink size={12} className="text-slate-400 hover:text-blue-500 cursor-pointer" />
                                     <MessageCircle size={12} className="text-emerald-500 hover:text-emerald-600 cursor-pointer" />
@@ -909,7 +909,7 @@ const CandidateDetails: React.FC = () => {
                             </div>
                             <div className="flex items-center gap-2 group">
                                 <Mail size={15} className="text-slate-500 group-hover:text-blue-500 transition-colors" />
-                                <span className="text-blue-600 cursor-pointer truncate max-w-[260px]">{candidate.email}</span>
+                                <span className="text-blue-600 cursor-pointer truncate max-w-[260px]">{(candidate.email && !candidate.email.startsWith('linkedin-')) ? candidate.email : '—'}</span>
                                 <Copy size={12} onClick={(e) => { e.stopPropagation(); handleCopy(candidate.email || ''); }} className="opacity-0 group-hover:opacity-100 transition-opacity text-slate-400 hover:text-blue-500 cursor-pointer" />
                             </div>
                         </div>
@@ -1069,12 +1069,12 @@ const CandidateDetails: React.FC = () => {
                                 <section className="bg-white border border-slate-200 rounded-lg px-4 py-3">
                                     <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-1">Experience &amp; Role</h3>
                                     <DetailTable rows={[
-                                        { label: 'Current Organization', value: isInlineEditing ? editInput('currentOrganization') : (candidate.currentOrganization || 'Not available') },
-                                        { label: 'Total Experience', value: isInlineEditing ? <div className="flex items-center gap-1">{editInput('experience', 'number', 'w-16')}<span className="text-[11px] font-bold text-slate-600">Years</span></div> : (candidate.experience ? `${candidate.experience} Years` : 'N/A') },
-                                        { label: 'Relevant Experience', value: isInlineEditing ? <div className="flex items-center gap-1">{editInput('relevantExperience', 'number', 'w-16')}<span className="text-[11px] font-bold text-slate-600">Years</span></div> : (candidate.relevantExperience ? `${candidate.relevantExperience} Years` : '0 Years') },
-                                        { label: 'Employment Status', value: isInlineEditing ? editInput('currentEmploymentStatus') : (candidate.currentEmploymentStatus || 'Full-time') },
-                                        { label: 'Notice Period', value: isInlineEditing ? <div className="flex items-center gap-1">{editInput('noticePeriod', 'number', 'w-16')}<span className="text-[11px] font-bold text-slate-600">Days</span></div> : (candidate.noticePeriod ? `${candidate.noticePeriod} Days` : 'Not available') },
-                                        { label: 'Available From', value: isInlineEditing ? editInput('availableFrom') : (candidate.availableFrom || 'Immediately') },
+                                        { label: 'Current Organization', value: isInlineEditing ? editInput('currentOrganization') : (candidate.currentOrganization || '—') },
+                                        { label: 'Total Experience', value: isInlineEditing ? <div className="flex items-center gap-1">{editInput('experience', 'number', 'w-16')}<span className="text-[11px] font-bold text-slate-600">Years</span></div> : (candidate.experience !== null && candidate.experience !== undefined ? `${candidate.experience} Years` : '—') },
+                                        { label: 'Relevant Experience', value: isInlineEditing ? <div className="flex items-center gap-1">{editInput('relevantExperience', 'number', 'w-16')}<span className="text-[11px] font-bold text-slate-600">Years</span></div> : (candidate.relevantExperience !== null && candidate.relevantExperience !== undefined ? `${candidate.relevantExperience} Years` : '—') },
+                                        { label: 'Employment Status', value: isInlineEditing ? editInput('currentEmploymentStatus') : (candidate.currentEmploymentStatus || '—') },
+                                        { label: 'Notice Period', value: isInlineEditing ? <div className="flex items-center gap-1">{editInput('noticePeriod', 'number', 'w-16')}<span className="text-[11px] font-bold text-slate-600">Days</span></div> : (candidate.noticePeriod !== null && candidate.noticePeriod !== undefined ? `${candidate.noticePeriod} Days` : '—') },
+                                        { label: 'Available From', value: isInlineEditing ? editInput('availableFrom') : (candidate.availableFrom || '—') },
                                         { label: 'Source', value: `${candidate.source || 'Direct'} · ${getDisplayUser(candidate.uploadedBy)}` },
                                         { label: 'Skills', wide: true, value: (
                                             <div className="flex flex-wrap gap-1">
@@ -1915,36 +1915,36 @@ const MeetingSchedulerModal: React.FC<{
                         </div>
                         <div>
                             <h2 className="text-xl font-black text-slate-800 tracking-tight">{candidate.name}</h2>
-                            <p className="text-[10px] font-bold text-slate-600 uppercase tracking-[0.2em] mt-1">{candidate.summary || 'Senior Professional'}</p>
+                            {candidate.summary && <p className="text-[10px] font-bold text-slate-600 uppercase tracking-[0.2em] mt-1">{candidate.summary}</p>}
                         </div>
                     </div>
 
                     <div className="space-y-4">
                         <div className="p-4 bg-white rounded-2xl border border-slate-300 shadow-sm space-y-2">
                             <div className="flex items-center gap-4 text-[10px] font-bold text-blue-600 pb-2 border-b border-slate-300">
-                                <Mail className="w-3.5 h-3.5" /> <span>{candidate.email}</span>
+                                <Mail className="w-3.5 h-3.5" /> <span>{(candidate.email && !candidate.email.startsWith('linkedin-')) ? candidate.email : '—'}</span>
                             </div>
                             <div className="flex items-center gap-4 text-[10px] font-bold text-slate-600">
-                                <Phone className="w-3.5 h-3.5 text-blue-500" /> <span>{candidate.phone || 'Not available'}</span>
+                                <Phone className="w-3.5 h-3.5 text-blue-500" /> <span>{(candidate.phone && candidate.phone !== 'Not Found' && candidate.phone !== 'NOT_FOUND') ? candidate.phone : '—'}</span>
                             </div>
                         </div>
 
                         <div className="grid grid-cols-1 gap-y-4 px-2">
                             <div className="flex justify-between items-center py-3 border-b border-slate-300/50">
                                 <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">Current Organization</span>
-                                <span className="text-[11px] font-bold text-slate-700">{candidate.currentOrganization || 'Not available'}</span>
+                                <span className="text-[11px] font-bold text-slate-700">{candidate.currentOrganization || '—'}</span>
                             </div>
                             <div className="flex justify-between items-center py-3 border-b border-slate-300/50">
                                 <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">Total Experience</span>
-                                <span className="text-[11px] font-bold text-slate-700">{candidate.experience || '0'} Years</span>
+                                <span className="text-[11px] font-bold text-slate-700">{candidate.experience !== null && candidate.experience !== undefined ? `${candidate.experience} Years` : '—'}</span>
                             </div>
                             <div className="flex justify-between items-start py-3 border-b border-slate-300/50">
                                 <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest shrink-0">Skills</span>
-                                <span className="text-[11px] font-bold text-slate-700 text-right leading-loose">{candidate.skills?.slice(0, 4).join(', ') || 'Not available'}</span>
+                                <span className="text-[11px] font-bold text-slate-700 text-right leading-loose">{candidate.skills?.slice(0, 4).join(', ') || '—'}</span>
                             </div>
                             <div className="flex justify-between items-center py-3 border-b border-slate-300/50">
                                 <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">Notice Period</span>
-                                <span className="text-[11px] font-bold text-slate-700">{candidate.noticePeriod || '0'} Days</span>
+                                <span className="text-[11px] font-bold text-slate-700">{candidate.noticePeriod !== null && candidate.noticePeriod !== undefined ? `${candidate.noticePeriod} Days` : '—'}</span>
                             </div>
                         </div>
                     </div>
