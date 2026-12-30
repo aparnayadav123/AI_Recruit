@@ -248,6 +248,27 @@ public class JobApplicationService {
         return applicationRepository.findAll(pageable);
     }
 
+    public Page<JobApplication> getApplicationsFiltered(String candidateId, String jobId, Pageable pageable) {
+        boolean hasCand = !isBlank(candidateId);
+        boolean hasJob = !isBlank(jobId);
+        if (!hasCand && !hasJob) {
+            return applicationRepository.findAll(pageable);
+        }
+        List<JobApplication> list;
+        if (hasCand && hasJob) {
+            list = applicationRepository.findByCandidateIdAndJobId(candidateId.trim(), jobId.trim())
+                    .map(java.util.List::of)
+                    .orElseGet(java.util.Collections::emptyList);
+        } else if (hasCand) {
+            list = applicationRepository.findByCandidateId(candidateId.trim());
+        } else {
+            list = applicationRepository.findByJobId(jobId.trim());
+        }
+        int start = (int) Math.min(pageable.getOffset(), list.size());
+        int end = Math.min(start + pageable.getPageSize(), list.size());
+        return new org.springframework.data.domain.PageImpl<>(list.subList(start, end), pageable, list.size());
+    }
+
     public List<JobApplication> getCandidateApplicationsByStatus(String candidateId, ApplicationStatus status) {
         return applicationRepository.findByCandidateIdAndStatus(candidateId, status);
     }

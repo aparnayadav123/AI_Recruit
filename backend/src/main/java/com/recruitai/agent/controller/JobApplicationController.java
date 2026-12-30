@@ -30,7 +30,9 @@ public class JobApplicationController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "appliedDate") String sortBy,
-            @RequestParam(defaultValue = "desc") String sortDir) {
+            @RequestParam(defaultValue = "desc") String sortDir,
+            @RequestParam(required = false) String candidateId,
+            @RequestParam(required = false) String jobId) {
 
         String field = (sortBy == null || sortBy.isBlank()) ? "appliedDate" : sortBy.trim();
         if (!ALLOWED_SORT_FIELDS.contains(field)) {
@@ -44,7 +46,7 @@ public class JobApplicationController {
         Sort.Direction direction = dirStr.equalsIgnoreCase("desc") ? Sort.Direction.DESC : Sort.Direction.ASC;
         Pageable pageable = PageRequest.of(page, size, Sort.by(direction, field));
 
-        Page<JobApplication> applications = applicationService.getAllApplications(pageable);
+        Page<JobApplication> applications = applicationService.getApplicationsFiltered(candidateId, jobId, pageable);
         return ResponseEntity.ok(applications);
     }
 

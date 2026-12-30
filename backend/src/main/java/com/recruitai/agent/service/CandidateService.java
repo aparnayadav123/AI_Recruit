@@ -388,25 +388,16 @@ public class CandidateService {
                 java.util.Optional<com.recruitai.agent.entity.Job> opt = jobRepository.findById(jobId);
                 if (opt.isPresent()) {
                     int score = fitScoreService.calculateFitScore(candidate, opt.get());
-                    if (score > 0) {
-                        // Current assignment is meaningful — keep it
-                        candidate.setFitScore(score);
-                    } else {
-                        // Score 0 against current job — try auto-match for a better fit
-                        // (preserves manual assignment if no better match exists)
-                        autoAssignBestJob(candidate);
-                    }
+                    candidate.setFitScore(score);
                 } else {
-                    // Pointed at a deleted job — drop and re-match
                     candidate.setJobId(null);
-                    autoAssignBestJob(candidate);
+                    candidate.setFitScore(0);
                 }
             } else {
-                autoAssignBestJob(candidate);
+                candidate.setFitScore(0);
             }
         } catch (Exception e) {
             log.warn("FitScore calculation failed for candidate {}: {}", candidate.getId(), e.getMessage());
-            // Leave existing score in place rather than zeroing — don't lose data on a transient error
         }
     }
 

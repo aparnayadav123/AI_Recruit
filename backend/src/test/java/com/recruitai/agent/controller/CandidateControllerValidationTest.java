@@ -173,7 +173,8 @@ class CandidateControllerValidationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validPayload))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.phone").value("9876543210"));
+                .andExpect(jsonPath("$.phone").value("9876543210"))
+                .andExpect(jsonPath("$.jobId").doesNotExist());
     }
 
     @Test
