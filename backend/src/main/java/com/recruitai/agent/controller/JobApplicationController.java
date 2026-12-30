@@ -21,6 +21,10 @@ public class JobApplicationController {
     @Autowired
     private JobApplicationService applicationService;
 
+    private static final java.util.Set<String> ALLOWED_SORT_FIELDS = java.util.Set.of(
+            "id", "candidateId", "jobId", "status", "stage", "matchScore",
+            "source", "appliedDate", "stageDate", "createdAt", "updatedAt");
+
     @GetMapping
     public ResponseEntity<Page<JobApplication>> getAllApplications(
             @RequestParam(defaultValue = "0") int page,
@@ -28,8 +32,17 @@ public class JobApplicationController {
             @RequestParam(defaultValue = "appliedDate") String sortBy,
             @RequestParam(defaultValue = "desc") String sortDir) {
 
-        Sort.Direction direction = sortDir.equalsIgnoreCase("desc") ? Sort.Direction.DESC : Sort.Direction.ASC;
-        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, sortBy));
+        String field = (sortBy == null || sortBy.isBlank()) ? "appliedDate" : sortBy.trim();
+        if (!ALLOWED_SORT_FIELDS.contains(field)) {
+            throw new IllegalArgumentException("Invalid sort field: " + field);
+        }
+        String dirStr = (sortDir == null || sortDir.isBlank()) ? "desc" : sortDir.trim();
+        if (!"asc".equalsIgnoreCase(dirStr) && !"desc".equalsIgnoreCase(dirStr)) {
+            throw new IllegalArgumentException("Invalid sort direction: " + dirStr + ". Allowed values: asc, desc.");
+        }
+
+        Sort.Direction direction = dirStr.equalsIgnoreCase("desc") ? Sort.Direction.DESC : Sort.Direction.ASC;
+        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, field));
 
         Page<JobApplication> applications = applicationService.getAllApplications(pageable);
         return ResponseEntity.ok(applications);
@@ -43,9 +56,9 @@ public class JobApplicationController {
 
     @GetMapping("/{id}")
     public ResponseEntity<JobApplication> getApplicationById(@PathVariable String id) {
-        return applicationService.getApplicationById(id)
-                .map(application -> ResponseEntity.ok(application))
-                .orElse(ResponseEntity.notFound().build());
+        JobApplication application = applicationService.getApplicationById(id)
+                .orElseThrow(() -> new com.recruitai.agent.exception.ResourceNotFoundException("Application", id));
+        return ResponseEntity.ok(application);
     }
 
     @PutMapping("/{id}")
@@ -117,12 +130,27 @@ public class JobApplicationController {
     public ResponseEntity<JobApplication> recordStage(
             @PathVariable String id,
             @RequestBody java.util.Map<String, Object> body) {
-        String stageName = (String) body.get("stage");
-        String outcome = (String) body.get("outcome");
-        String interviewer = (String) body.get("interviewer");
-        Integer rating = body.get("rating") == null ? null : ((Number) body.get("rating")).intValue();
-        String feedback = (String) body.get("feedback");
-        String notes = (String) body.get("notes");
+        if (body == null) {
+            throw new IllegalArgumentException("Request body is required.");
+        }
+        String stageName = body.get("stage") == null ? null : String.valueOf(body.get("stage"));
+        String outcome = body.get("outcome") == null ? null : String.valueOf(body.get("outcome"));
+        String interviewer = body.get("interviewer") == null ? null : String.valueOf(body.get("interviewer"));
+        Integer rating = null;
+        if (body.get("rating") != null && !String.valueOf(body.get("rating")).isBlank()) {
+            Object rawRating = body.get("rating");
+            if (rawRating instanceof Number) {
+                rating = ((Number) rawRating).intValue();
+            } else {
+                try {
+                    rating = Integer.parseInt(String.valueOf(rawRating).trim());
+                } catch (NumberFormatException ex) {
+                    throw new IllegalArgumentException("Rating must be a number between 1 and 5.");
+                }
+            }
+        }
+        String feedback = body.get("feedback") == null ? null : String.valueOf(body.get("feedback"));
+        String notes = body.get("notes") == null ? null : String.valueOf(body.get("notes"));
         return ResponseEntity.ok(
                 applicationService.recordStage(id, stageName, outcome, interviewer, rating, feedback, notes));
     }

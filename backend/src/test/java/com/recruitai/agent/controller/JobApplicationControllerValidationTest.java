@@ -68,10 +68,28 @@ class JobApplicationControllerValidationTest {
                 new Class<?>[]{CandidateRepository.class},
                 (proxy, method, args) -> "existsById".equals(method.getName()) && "CAN-1".equals(args[0]));
 
+        com.recruitai.agent.entity.Job openJob = new com.recruitai.agent.entity.Job();
+        openJob.setId("JOB-1");
+        openJob.setTitle("Java Developer");
+        openJob.setStatus("Open");
+
+        com.recruitai.agent.entity.Job closedJob = new com.recruitai.agent.entity.Job();
+        closedJob.setId("JOB-CLOSED");
+        closedJob.setTitle("Closed Role");
+        closedJob.setStatus("Closed");
+
         JobRepository jobRepo = (JobRepository) Proxy.newProxyInstance(
                 JobRepository.class.getClassLoader(),
                 new Class<?>[]{JobRepository.class},
-                (proxy, method, args) -> "existsById".equals(method.getName()) && "JOB-1".equals(args[0]));
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "existsById" -> "JOB-1".equals(args[0]) || "JOB-CLOSED".equals(args[0]);
+                    case "findById" -> {
+                        if ("JOB-1".equals(args[0])) yield Optional.of(openJob);
+                        if ("JOB-CLOSED".equals(args[0])) yield Optional.of(closedJob);
+                        yield Optional.empty();
+                    }
+                    default -> null;
+                });
 
         JobApplicationService service = new JobApplicationService();
         ReflectionTestUtils.setField(service, "applicationRepository", appRepo);
@@ -127,6 +145,58 @@ class JobApplicationControllerValidationTest {
                         .content("{\"candidateId\": \"CAN-999\", \"jobId\": \"JOB-1\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value("error"));
+
+        mockMvc.perform(post("/api/applications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"candidateId\": \"CAN-1\", \"jobId\": \"JOB-999\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value("error"));
+
+        mockMvc.perform(post("/api/applications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"candidateId\": \"CAN-1\", \"jobId\": \"null\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("error"));
+    }
+
+    @Test
+    @DisplayName("TC-APP-04: Applying to a closed job returns 400 with standard error envelope")
+    void createApplicationForClosedJobReturns400() throws Exception {
+        mockMvc.perform(post("/api/applications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"candidateId\": \"CAN-1\", \"jobId\": \"JOB-CLOSED\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("error"))
+                .andExpect(jsonPath("$.message").value("Cannot apply to a closed job."));
+    }
+
+    @Test
+    @DisplayName("TC-APP-05, TC-APP-07 & TC-APP-08: Init stages is idempotent; invalid stage outcome returns 400; FAIL sets REJECTED")
+    void stagesLifecycleAndValidation() throws Exception {
+        mockMvc.perform(post("/api/applications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"candidateId\": \"CAN-1\", \"jobId\": \"JOB-1\"}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/applications/APP-1/stages/init"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stages.length()").value(5));
+
+        mockMvc.perform(post("/api/applications/APP-1/stages/init"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stages.length()").value(5));
+
+        mockMvc.perform(post("/api/applications/APP-1/stages/record")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"stage\": \"Screening\", \"outcome\": \"INVALID\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("error"));
+
+        mockMvc.perform(post("/api/applications/APP-1/stages/record")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"stage\": \"Screening\", \"outcome\": \"FAIL\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
     }
 
     @Test

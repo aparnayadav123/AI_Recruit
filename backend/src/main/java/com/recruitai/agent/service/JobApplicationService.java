@@ -52,11 +52,17 @@ public class JobApplicationService {
     @Autowired
     private MongoTemplate mongoTemplate;
 
+    private static boolean isMissingId(String val) {
+        if (val == null || val.isBlank()) return true;
+        String trimmed = val.trim();
+        return "null".equalsIgnoreCase(trimmed) || "undefined".equalsIgnoreCase(trimmed);
+    }
+
     public JobApplication createApplication(JobApplication application) {
-        if (application.getCandidateId() == null || application.getCandidateId().isBlank()) {
+        if (isMissingId(application.getCandidateId())) {
             throw new IllegalArgumentException("candidateId is required.");
         }
-        if (application.getJobId() == null || application.getJobId().isBlank()) {
+        if (isMissingId(application.getJobId())) {
             throw new IllegalArgumentException("jobId is required.");
         }
 
@@ -65,8 +71,19 @@ public class JobApplicationService {
             throw new ResourceNotFoundException("Candidate", application.getCandidateId());
         }
 
-        // Validate job exists
-        if (!jobRepository.existsById(application.getJobId())) {
+        // Validate job exists and is open for applications
+        Optional<Job> jobOpt = jobRepository.findById(application.getJobId());
+        if (jobOpt != null) {
+            Job job = jobOpt.orElseThrow(() -> new ResourceNotFoundException("Job", application.getJobId()));
+            String jobStatus = job.getStatus() == null ? "" : job.getStatus().trim();
+            if ("Closed".equalsIgnoreCase(jobStatus) || "Cancelled".equalsIgnoreCase(jobStatus)
+                    || "Filled".equalsIgnoreCase(jobStatus) || "Inactive".equalsIgnoreCase(jobStatus)) {
+                throw new IllegalArgumentException("Cannot apply to a closed job.");
+            }
+            if (isBlank(application.getJobTitle()) && !isBlank(job.getTitle())) {
+                application.setJobTitle(job.getTitle());
+            }
+        } else if (!jobRepository.existsById(application.getJobId())) {
             throw new ResourceNotFoundException("Job", application.getJobId());
         }
 
@@ -300,8 +317,17 @@ public class JobApplicationService {
     }
 
     public Page<JobApplication> getApplicationsByStatus(String status, Pageable pageable) {
-        ApplicationStatus applicationStatus = ApplicationStatus.valueOf(status.toUpperCase());
-        return applicationRepository.findByStatus(applicationStatus, pageable);
+        if (status == null || status.isBlank()) {
+            throw new IllegalArgumentException("Status is required.");
+        }
+        try {
+            ApplicationStatus applicationStatus = ApplicationStatus.valueOf(status.trim().toUpperCase());
+            return applicationRepository.findByStatus(applicationStatus, pageable);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException(
+                    "Invalid application status '" + status.trim()
+                            + "'. Allowed values: PENDING, SCREENING, UNDER_REVIEW, SHORTLISTED, INTERVIEW, OFFER, REJECTED, HIRED, WITHDRAWN, NOT_ELIGIBLE.");
+        }
     }
 
     // ---------------- Structured interview pipeline (Phase 1, additive) ----------------
@@ -322,6 +348,9 @@ public class JobApplicationService {
         return app;
     }
 
+    private static final java.util.Set<String> VALID_STAGE_OUTCOMES =
+            java.util.Set.of("PENDING", "PASS", "FAIL", "HOLD");
+
     /**
      * Record the outcome of one interview stage (Pass/Fail/Hold + interviewer/rating/feedback).
      * Derives the application status from the stage outcomes. Only mutates the JobApplication —
@@ -329,22 +358,35 @@ public class JobApplicationService {
      */
     public JobApplication recordStage(String id, String stageName, String outcome, String interviewer,
                                       Integer rating, String feedback, String notes) {
+        if (stageName == null || stageName.isBlank()) {
+            throw new IllegalArgumentException("stage is required.");
+        }
+        if (outcome == null || outcome.isBlank()) {
+            throw new IllegalArgumentException("outcome is required. Allowed values: PENDING, PASS, FAIL, HOLD.");
+        }
+        String normalizedOutcome = outcome.trim().toUpperCase();
+        if (!VALID_STAGE_OUTCOMES.contains(normalizedOutcome)) {
+            throw new IllegalArgumentException(
+                    "Invalid stage outcome '" + outcome.trim() + "'. Allowed values: PENDING, PASS, FAIL, HOLD.");
+        }
+        if (rating != null && (rating < 1 || rating > 5)) {
+            throw new IllegalArgumentException("Rating must be between 1 and 5.");
+        }
+
         JobApplication app = applicationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Application", id));
         if (app.getStages() == null) {
             app.setStages(new ArrayList<>());
         }
         InterviewStage stage = app.getStages().stream()
-                .filter(s -> s.getName() != null && s.getName().equalsIgnoreCase(stageName))
+                .filter(s -> s.getName() != null && s.getName().equalsIgnoreCase(stageName.trim()))
                 .findFirst()
                 .orElse(null);
         if (stage == null) {
-            stage = new InterviewStage(stageName);
+            stage = new InterviewStage(stageName.trim());
             app.getStages().add(stage);
         }
-        if (outcome != null) {
-            stage.setOutcome(outcome.trim().toUpperCase());
-        }
+        stage.setOutcome(normalizedOutcome);
         if (interviewer != null) {
             stage.setInterviewer(interviewer);
         }
@@ -360,7 +402,7 @@ public class JobApplicationService {
         stage.setDate(LocalDateTime.now());
 
         deriveStatusFromStages(app);
-        app.setStage(stageName);
+        app.setStage(stageName.trim());
         app.setStageDate(LocalDateTime.now());
         app.setUpdatedAt(LocalDateTime.now());
         return applicationRepository.save(app);
